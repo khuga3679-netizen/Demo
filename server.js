@@ -65,6 +65,7 @@ wss.on('connection', ws => {
       broadcast({ t: 'chat', text: `➡️ ${p.name} เข้าเกม` });
     }
     if (!p) return;
+    if (msg.t === 'ping') return ws.send(JSON.stringify({ t: 'pong', at: Number(msg.at) }));
 
     // รับแค่ปุ่มที่กด server เป็นคนคำนวณตำแหน่งและดาเมจเอง
     if (msg.t === 'keys') p.keys = { up: !!msg.up, down: !!msg.down, left: !!msg.left, right: !!msg.right };
@@ -119,10 +120,10 @@ setInterval(() => {
   broadcast({
     t: 'state',
     players: [...players.values()].map(p => ({
-      id: p.id, name: p.name, x: p.x, y: p.y, hp: p.hp, level: p.level, xp: p.xp,
+      id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y), hp: p.hp, level: p.level, xp: p.xp,
       swing: now - p.swing < 200
     })),
-    monsters: monsters.filter(m => !m.dead).map(m => ({ id: m.id, x: m.x, y: m.y, hp: m.hp }))
+    monsters: monsters.filter(m => !m.dead).map(m => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), hp: m.hp }))
   });
 }, 50);
 

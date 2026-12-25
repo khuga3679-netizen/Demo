@@ -39,6 +39,7 @@ const canvas = $('c'), ctx = canvas.getContext('2d');
 let ws, myId, W = 1600, H = 1200, state = { players: [], monsters: [] };
 const keys = { up:false, down:false, left:false, right:false };
 const smooth = new Map();
+let ping = 0, pred = null, last = performance.now();
 const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
@@ -54,6 +55,7 @@ function join() {
     const m = JSON.parse(e.data);
     if (m.t === 'welcome') { myId = m.id; W = m.W; H = m.H; $('join').style.display = 'none'; $('name').blur(); $('start').blur(); }
     if (m.t === 'state') state = m;
+    if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
     if (m.t === 'chat') {
       const line = document.createElement('div');
       line.textContent = m.text;
@@ -64,6 +66,7 @@ function join() {
   ws.onclose = () => { $('join').style.display = 'flex'; $('status').textContent = 'หลุดการเชื่อมต่อ กดเข้าเกมอีกครั้ง'; };
 }
 $('start').onclick = join;
+setInterval(() => send({ t:'ping', at: performance.now() }), 1000);
 $('name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) join(); };
 
 // ใช้ e.code จึงกดได้แม้คีย์บอร์ดเป็นภาษาไทย
@@ -102,12 +105,29 @@ function bar(x, y, ratio) {
 }
 function circle(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
 
+// ขยับตัวเราทันทีบนจอ แล้วค่อยปรับเข้าหาตำแหน่งจริงจาก server
+function predict(me) {
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (!me) { pred = null; return { x: W / 2, y: H / 2 }; }
+  if (!pred || Math.hypot(me.x - pred.x, me.y - pred.y) > 150) pred = { x: me.x, y: me.y };
+  const dx = keys.right - keys.left, dy = keys.down - keys.up, len = Math.hypot(dx, dy);
+  if (len) {
+    pred.x = Math.max(20, Math.min(W - 20, pred.x + dx / len * 180 * dt));
+    pred.y = Math.max(20, Math.min(H - 20, pred.y + dy / len * 180 * dt));
+  } else {
+    const k = 1 - Math.pow(0.02, dt);
+    pred.x += (me.x - pred.x) * k; pred.y += (me.y - pred.y) * k;
+  }
+  return pred;
+}
+
 function draw() {
   requestAnimationFrame(draw);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#111'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   const me = state.players.find(p => p.id === myId);
-  const cam = me ? lerp('p' + me.id, me) : { x: W / 2, y: H / 2 };
+  const cam = predict(me);
   ctx.translate(Math.round(canvas.width / 2 - cam.x), Math.round(canvas.height / 2 - cam.y));
   for (let x = 0; x < W; x += 80) for (let y = 0; y < H; y += 80) {
     ctx.fillStyle = (x + y) / 80 % 2 ? '#2f6b3a' : '#347440';
@@ -127,7 +147,7 @@ function draw() {
     bar(s.x, s.y - 30, p.hp / 100);
     ctx.fillStyle = '#fff'; ctx.fillText(`Lv.${p.level} ${p.name}`, s.x, s.y - 36);
   }
-  $('hud').textContent = me ? `HP ${me.hp}/100 · Lv.${me.level} · XP ${me.xp}/${me.level * 30} · ออนไลน์ ${state.players.length}` : 'ยังไม่ได้เข้าเกม';
+  $('hud').textContent = me ? `HP ${me.hp}/100 · Lv.${me.level} · XP ${me.xp}/${me.level * 30} · ออนไลน์ ${state.players.length} · ปิง ${ping} ms` : 'ยังไม่ได้เข้าเกม';
 }
 draw();
 </script>
