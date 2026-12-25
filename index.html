@@ -3,35 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Mini MMO Demo</title>
+<title>Mon Quest ออนไลน์</title>
 <style>
   body { margin:0; overflow:hidden; background:#111; color:#fff; font-family:sans-serif; }
   canvas { display:block; }
   #join { position:fixed; inset:0; display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center; background:#111d; z-index:2; }
-  input, button { font-size:16px; padding:10px; border-radius:8px; border:1px solid #666; background:#222; color:#fff; }
+  input, button, select { font-size:16px; padding:10px; border-radius:8px; border:1px solid #666; background:#222; color:#fff; }
   #hud { position:fixed; top:10px; left:10px; background:#0009; padding:8px 12px; border-radius:8px; }
   #chat { position:fixed; left:10px; bottom:10px; width:min(320px,60vw); }
   #log { max-height:140px; overflow:hidden; font-size:14px; text-shadow:0 0 3px #000; margin-bottom:6px; }
   #text { width:100%; box-sizing:border-box; }
   #pad { position:fixed; right:10px; bottom:70px; display:none; grid-template-columns:repeat(3,54px); gap:4px; }
   #pad button { height:54px; touch-action:none; user-select:none; }
+  #team { position:fixed; top:56px; left:10px; display:flex; flex-direction:column; gap:4px; }
+  #team button { font-size:13px; padding:5px 8px; text-align:left; background:#000a; }
+  #team button.on { border-color:#ffcc33; }
   @media (pointer:coarse) { #pad { display:grid; } }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="join">
-  <h2>Mini MMO Demo</h2>
+  <h2>Mon Quest ออนไลน์</h2>
   <input id="name" maxlength="12" placeholder="ชื่อตัวละคร">
+  <select id="starter">
+    <option value="ember">🔥 ถ่านน้อย (ไฟ)</option>
+    <option value="drop">💧 หยดใส (น้ำ)</option>
+    <option value="sprout">🌿 ใบอ่อน (หญ้า)</option>
+  </select>
   <button id="start">เข้าเกม</button>
-  <div id="status">เดิน: WASD / ลูกศร · โจมตี: Space · แชท: Enter</div>
+  <div id="status">เดิน WASD/ลูกศร · ตี Space · จับ F · สลับตัว 1-6 · แชท Enter</div>
 </div>
 <div id="hud"></div>
+<div id="team"></div>
 <div id="chat"><div id="log"></div><input id="text" maxlength="80" placeholder="กด Enter เพื่อแชท"></div>
 <div id="pad">
   <span></span><button data-k="up">▲</button><span></span>
   <button data-k="left">◀</button><button data-k="attack">⚔</button><button data-k="right">▶</button>
-  <span></span><button data-k="down">▼</button><span></span>
+  <span></span><button data-k="down">▼</button><button data-k="capture">🔮</button>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -39,7 +48,7 @@ const canvas = $('c'), ctx = canvas.getContext('2d');
 let ws, myId, W = 1600, H = 1200, state = { players: [], monsters: [] };
 const keys = { up:false, down:false, left:false, right:false };
 const smooth = new Map();
-let ping = 0, pred = null, last = performance.now();
+let mine = null, teamHtml = '', ping = 0, pred = null, last = performance.now();
 const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
@@ -50,11 +59,12 @@ function join() {
   if (ws && ws.readyState < 2) return;
   $('status').textContent = 'กำลังเชื่อมต่อ...';
   ws = new WebSocket(location.origin.replace('http', 'ws'));
-  ws.onopen = () => send({ t:'join', name: $('name').value });
+  ws.onopen = () => send({ t:'join', name: $('name').value, starter: $('starter').value });
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.t === 'welcome') { myId = m.id; W = m.W; H = m.H; $('join').style.display = 'none'; $('name').blur(); $('start').blur(); }
+    if (m.t === 'welcome') { myId = m.id; W = m.W; H = m.H; $('join').style.display = 'none'; $('name').blur(); $('start').blur(); $('starter').blur(); }
     if (m.t === 'state') state = m;
+    if (m.t === 'me') { mine = m; showTeam(); }
     if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
     if (m.t === 'chat') {
       const line = document.createElement('div');
@@ -66,6 +76,13 @@ function join() {
   ws.onclose = () => { $('join').style.display = 'flex'; $('status').textContent = 'หลุดการเชื่อมต่อ กดเข้าเกมอีกครั้ง'; };
 }
 $('start').onclick = join;
+// ชื่อมอนสเตอร์มาจาก server เราเอง ส่วนชื่อผู้เล่นไม่ได้ใส่ใน innerHTML
+function showTeam() {
+  const html = mine.team.map((t, i) =>
+    `<button data-i="${i}" class="${i === mine.active ? 'on' : ''}">${i + 1}. ${t.name} Lv.${t.level} · ${t.hp}/${t.max}</button>`).join('');
+  if (html !== teamHtml) $('team').innerHTML = teamHtml = html;
+}
+$('team').onpointerdown = e => { const i = e.target.dataset.i; if (i !== undefined) send({ t:'switch', i:+i }); e.preventDefault(); };
 setInterval(() => send({ t:'ping', at: performance.now() }), 1000);
 $('name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) join(); };
 
@@ -73,7 +90,9 @@ $('name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) join(); };
 const map = { KeyW:'up', ArrowUp:'up', KeyS:'down', ArrowDown:'down', KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right' };
 function setKey(k, v) { if (keys[k] !== v) { keys[k] = v; send({ t:'keys', ...keys }); } }
 addEventListener('keydown', e => {
-  if (document.activeElement.tagName === 'INPUT') return;
+  if (['INPUT','SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.code === 'KeyF' && !e.repeat) send({ t:'capture' });
+  if (/^Digit[1-6]$/.test(e.code)) send({ t:'switch', i: +e.code.slice(5) - 1 });
   if (map[e.code]) { e.preventDefault(); setKey(map[e.code], true); }
   if (e.code === 'Space') { e.preventDefault(); send({ t:'attack' }); }
   if (e.code === 'Enter') { e.preventDefault(); Object.keys(keys).forEach(k => setKey(k, false)); $('text').focus(); }
@@ -88,8 +107,9 @@ $('text').onkeydown = e => {
 };
 for (const b of document.querySelectorAll('#pad button')) {
   const k = b.dataset.k;
-  b.onpointerdown = () => k === 'attack' ? send({ t:'attack' }) : setKey(k, true);
-  b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (k !== 'attack') setKey(k, false); };
+  const act = k === 'attack' || k === 'capture';
+  b.onpointerdown = () => act ? send({ t:k }) : setKey(k, true);
+  b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (!act) setKey(k, false); };
 }
 
 // เลื่อนตำแหน่งให้นุ่มนวลระหว่างรอข้อมูลจาก server
@@ -122,6 +142,17 @@ function predict(me) {
   return pred;
 }
 
+// วาดมอนสเตอร์ของเราเอง
+function monster(sp, x, y) {
+  const shape = (color, pts) => { ctx.fillStyle = color; ctx.beginPath(); pts(); ctx.fill(); };
+  if (sp === 'ember') shape('#ff8a2a', () => { ctx.moveTo(x, y - 24); ctx.quadraticCurveTo(x + 22, y, x + 12, y + 12); ctx.quadraticCurveTo(x, y + 20, x - 12, y + 12); ctx.quadraticCurveTo(x - 22, y, x, y - 24); });
+  if (sp === 'drop') shape('#4db8ff', () => { ctx.moveTo(x, y - 22); ctx.lineTo(x + 13, y - 3); ctx.arc(x, y + 3, 14, -0.45, Math.PI + 0.45); ctx.closePath(); });
+  if (sp === 'sprout') { circle(x, y + 3, 13, '#b6e36a'); shape('#2fae4a', () => { ctx.ellipse(x - 8, y - 14, 10, 5, 0.6, 0, 7); ctx.ellipse(x + 8, y - 14, 10, 5, -0.6, 0, 7); }); }
+  if (sp === 'zap') { circle(x - 9, y + 2, 10, '#ffe95c'); circle(x + 9, y + 2, 10, '#ffe95c'); circle(x, y - 5, 12, '#ffe95c'); shape('#ffb300', () => { ctx.moveTo(x - 3, y + 11); ctx.lineTo(x + 6, y + 11); ctx.lineTo(x - 1, y + 23); }); }
+  if (sp === 'pebble') shape('#a89a8a', () => { [[-16,6],[-11,-10],[4,-15],[16,-3],[12,13],[-6,15]].forEach(([a, b]) => ctx.lineTo(x + a, y + b)); });
+  circle(x - 5, y + 1, 2.5, '#000'); circle(x + 5, y + 1, 2.5, '#000');
+}
+
 function draw() {
   requestAnimationFrame(draw);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -133,21 +164,24 @@ function draw() {
     ctx.fillStyle = (x + y) / 80 % 2 ? '#2f6b3a' : '#347440';
     ctx.fillRect(x, y, 80, 80);
   }
+  circle(W / 2, H / 2, 90, '#ffffff33');
   ctx.textAlign = 'center'; ctx.font = '13px sans-serif';
+  ctx.fillStyle = '#fff'; ctx.fillText('วงฟื้นพลัง + เติมผลึก', W / 2, H / 2 - 98);
   for (const m of state.monsters) {
     const s = lerp('m' + m.id, m);
-    circle(s.x, s.y, 16, '#7ad7ff');
-    circle(s.x - 5, s.y - 3, 2.5, '#000'); circle(s.x + 5, s.y - 3, 2.5, '#000');
-    bar(s.x, s.y - 28, m.hp / 30);
+    monster(m.sp, s.x, s.y);
+    bar(s.x, s.y - 32, m.ratio);
+    ctx.fillStyle = '#fff'; ctx.fillText(`${m.name} Lv.${m.level}`, s.x, s.y - 37);
   }
   for (const p of state.players) {
     const s = p.id === myId ? cam : lerp('p' + p.id, p);
-    if (p.swing) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(s.x, s.y, 55, 0, 7); ctx.stroke(); }
-    circle(s.x, s.y, 18, p.id === myId ? '#ffcc33' : '#ff7755');
-    bar(s.x, s.y - 30, p.hp / 100);
-    ctx.fillStyle = '#fff'; ctx.fillText(`Lv.${p.level} ${p.name}`, s.x, s.y - 36);
+    if (p.swing) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(s.x, s.y, 70, 0, 7); ctx.stroke(); }
+    monster(p.mon, s.x - 34, s.y + 12);
+    ctx.fillStyle = p.id === myId ? '#ffcc33' : '#ff7755'; ctx.fillRect(s.x - 10, s.y - 4, 20, 24);
+    circle(s.x, s.y - 12, 11, '#ffd9b3');
+    ctx.fillStyle = '#fff'; ctx.fillText(p.name, s.x, s.y - 30);
   }
-  $('hud').textContent = me ? `HP ${me.hp}/100 · Lv.${me.level} · XP ${me.xp}/${me.level * 30} · ออนไลน์ ${state.players.length} · ปิง ${ping} ms` : 'ยังไม่ได้เข้าเกม';
+  $('hud').textContent = me && mine ? `ผลึก 🔮 ${mine.crystals} · ออนไลน์ ${state.players.length} · ปิง ${ping} ms` : 'ยังไม่ได้เข้าเกม';
 }
 draw();
 </script>

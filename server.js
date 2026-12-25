@@ -15,33 +15,81 @@ let nextId = 1;
 const rand = n => Math.floor(Math.random() * n);
 const clamp = (v, max) => Math.max(20, Math.min(max - 20, v));
 
+// มอนสเตอร์ของเกมเราเอง: ไฟชนะหญ้า หญ้าชนะน้ำ น้ำชนะไฟ
+const SPECIES = {
+  ember: { name: 'ถ่านน้อย', type: 'fire', hp: 40, atk: 9 },
+  drop:  { name: 'หยดใส',   type: 'water', hp: 46, atk: 8 },
+  sprout:{ name: 'ใบอ่อน',  type: 'grass', hp: 52, atk: 7 },
+  zap:   { name: 'เมฆแปลบ', type: 'spark', hp: 36, atk: 11 },
+  pebble:{ name: 'กรวดกลิ้ง', type: 'rock', hp: 62, atk: 6 }
+};
+const BEATS = { fire: 'grass', grass: 'water', water: 'fire' };
+const HEAL = { x: W / 2, y: H / 2, r: 90 };
+
+const maxHp = (sp, level) => SPECIES[sp].hp + (level - 1) * 6;
+const newMon = (sp, level) => ({ sp, level, xp: 0, hp: maxHp(sp, level) });
+
 function newMonster(id) {
-  return { id, x: 100 + rand(W - 200), y: 100 + rand(H - 200), hp: 30, dead: 0, cd: 0 };
+  const keys = Object.keys(SPECIES);
+  const sp = keys[rand(keys.length)], level = 1 + rand(4);
+  let x, y;
+  do { x = 100 + rand(W - 200); y = 100 + rand(H - 200); } while (Math.hypot(x - HEAL.x, y - HEAL.y) < 300);
+  return { id, ...newMon(sp, level), x, y, hx: x, hy: y, dx: 0, dy: 0, turn: 0, cd: 0, dead: 0, angry: 0 };
 }
-const monsters = Array.from({ length: 15 }, (_, i) => newMonster(i));
+const monsters = Array.from({ length: 18 }, (_, i) => newMonster(i));
 
 function broadcast(obj) {
   const data = JSON.stringify(obj);
   for (const c of wss.clients) if (c.readyState === 1) c.send(data);
 }
 
-function attack(p) {
-  const now = Date.now();
-  if (now < p.nextAttack) return;
-  p.nextAttack = now + 500;
-  p.swing = now;
+const say = (p, text) => p.ws.readyState === 1 && p.ws.send(JSON.stringify({ t: 'chat', text }));
+
+function nearest(p, range) {
+  let found = null, best = range;
   for (const m of monsters) {
-    if (m.dead || Math.hypot(m.x - p.x, m.y - p.y) > 70) continue;
-    m.hp -= 8 + p.level * 2;
-    if (m.hp > 0) continue;
-    m.dead = now + 5000;
-    p.xp += 10;
-    if (p.xp >= p.level * 30) {
-      p.xp = 0;
-      p.level++;
-      p.hp = 100;
-      broadcast({ t: 'chat', text: `⭐ ${p.name} เลเวลอัปเป็น ${p.level}` });
-    }
+    const d = Math.hypot(m.x - p.x, m.y - p.y);
+    if (!m.dead && d < best) { best = d; found = m; }
+  }
+  return found;
+}
+
+function attack(p) {
+  const now = Date.now(), me = p.team[p.active];
+  if (now < p.nextAttack || me.hp <= 0) return;
+  p.nextAttack = now + 600;
+  p.swing = now;
+  const m = nearest(p, 90);
+  if (!m) return;
+  const strong = BEATS[SPECIES[me.sp].type] === SPECIES[m.sp].type;
+  m.hp -= Math.round((SPECIES[me.sp].atk + me.level * 2) * (strong ? 1.6 : 1));
+  m.angry = now + 4000;
+  if (m.hp > 0) return;
+  m.dead = now + 6000;
+  me.xp += 8 + m.level * 3;
+  if (me.xp >= me.level * 30) {
+    me.xp = 0; me.level++; me.hp = maxHp(me.sp, me.level);
+    broadcast({ t: 'chat', text: `⭐ ${SPECIES[me.sp].name} ของ ${p.name} เลเวล ${me.level}` });
+  }
+}
+
+function capture(p) {
+  const now = Date.now();
+  if (now < p.nextThrow) return;
+  p.nextThrow = now + 1200;
+  const m = nearest(p, 130);
+  if (!m) return say(p, 'ไม่มีมอนสเตอร์อยู่ใกล้');
+  if (p.team.length >= 6) return say(p, 'ทีมเต็มแล้ว (6 ตัว)');
+  if (p.crystals <= 0) return say(p, 'ผลึกหมด กลับไปที่วงฟื้นพลังกลางแมพ');
+  p.crystals--;
+  // ยิ่งเลือดน้อย ยิ่งจับง่าย
+  if (Math.random() < 0.9 - 0.75 * (m.hp / maxHp(m.sp, m.level))) {
+    p.team.push(newMon(m.sp, m.level));
+    m.dead = now + 6000;
+    broadcast({ t: 'chat', text: `🔮 ${p.name} จับ ${SPECIES[m.sp].name} ได้!` });
+  } else {
+    m.angry = now + 4000;
+    say(p, `${SPECIES[m.sp].name} หลุดออกมา!`);
   }
 }
 
@@ -58,7 +106,8 @@ wss.on('connection', ws => {
       p = {
         id, name: String(msg.name || '').trim().slice(0, 12) || 'ผู้เล่น' + id,
         x: W / 2 + rand(100) - 50, y: H / 2 + rand(100) - 50,
-        hp: 100, level: 1, xp: 0, keys: {}, nextAttack: 0, swing: 0, nextChat: 0
+        ws, keys: {}, nextAttack: 0, nextThrow: 0, swing: 0, nextChat: 0, crystals: 10, active: 0,
+        team: [newMon(['ember', 'drop', 'sprout'].includes(msg.starter) ? msg.starter : 'ember', 3)]
       };
       players.set(id, p);
       ws.send(JSON.stringify({ t: 'welcome', id, W, H }));
@@ -70,6 +119,8 @@ wss.on('connection', ws => {
     // รับแค่ปุ่มที่กด server เป็นคนคำนวณตำแหน่งและดาเมจเอง
     if (msg.t === 'keys') p.keys = { up: !!msg.up, down: !!msg.down, left: !!msg.left, right: !!msg.right };
     if (msg.t === 'attack') attack(p);
+    if (msg.t === 'capture') capture(p);
+    if (msg.t === 'switch' && Number.isInteger(msg.i) && p.team[msg.i]?.hp > 0) p.active = msg.i;
     if (msg.t === 'chat' && Date.now() > p.nextChat) {
       const text = String(msg.text || '').trim().slice(0, 80);
       if (!text) return;
@@ -100,30 +151,60 @@ setInterval(() => {
       return;
     }
     let target = null, best = 220;
-    for (const p of players.values()) {
+    if (now < m.angry) for (const p of players.values()) {
       const d = Math.hypot(p.x - m.x, p.y - m.y);
       if (d < best) { best = d; target = p; }
     }
-    if (!target) return;
-    if (best > 30) {
-      m.x += (target.x - m.x) / best * 3;
-      m.y += (target.y - m.y) / best * 3;
+    if (!target) {
+      // เดินเล่นรอบจุดเกิด
+      if (now > m.turn) {
+        m.turn = now + 1000 + rand(2000);
+        const far = Math.hypot(m.hx - m.x, m.hy - m.y) > 120;
+        m.dx = far ? Math.sign(m.hx - m.x) : rand(3) - 1;
+        m.dy = far ? Math.sign(m.hy - m.y) : rand(3) - 1;
+      }
+      m.x = clamp(m.x + m.dx * 1.5, W);
+      m.y = clamp(m.y + m.dy * 1.5, H);
+    } else if (best > 40) {
+      m.x += (target.x - m.x) / best * 4;
+      m.y += (target.y - m.y) / best * 4;
     } else if (now > m.cd) {
-      m.cd = now + 1000;
-      target.hp -= 8;
-      if (target.hp <= 0) {
-        broadcast({ t: 'chat', text: `💀 ${target.name} ถูกสไลม์จัดการ` });
-        Object.assign(target, { hp: 100, xp: 0, x: W / 2, y: H / 2 });
+      m.cd = now + 1200;
+      const me = target.team[target.active];
+      const strong = BEATS[SPECIES[m.sp].type] === SPECIES[me.sp].type;
+      me.hp = Math.max(0, me.hp - Math.round((SPECIES[m.sp].atk / 2 + m.level) * (strong ? 1.6 : 1)));
+      if (me.hp > 0) return;
+      say(target, `💫 ${SPECIES[me.sp].name} หมดแรง`);
+      const next = target.team.findIndex(t => t.hp > 0);
+      if (next >= 0) target.active = next;
+      else {
+        target.team.forEach(t => t.hp = maxHp(t.sp, t.level));
+        Object.assign(target, { x: HEAL.x, y: HEAL.y });
+        say(target, 'ทั้งทีมหมดแรง กลับมาที่วงฟื้นพลัง');
       }
     }
   });
+  for (const p of players.values()) {
+    if (Math.hypot(p.x - HEAL.x, p.y - HEAL.y) < HEAL.r) {
+      p.team.forEach(t => t.hp = maxHp(t.sp, t.level));
+      p.crystals = 10;
+    }
+    // ส่งข้อมูลทีมให้เจ้าของคนเดียว
+    if (p.ws.readyState === 1) p.ws.send(JSON.stringify({
+      t: 'me', active: p.active, crystals: p.crystals,
+      team: p.team.map(t => ({ ...t, max: maxHp(t.sp, t.level), name: SPECIES[t.sp].name }))
+    }));
+  }
   broadcast({
     t: 'state',
     players: [...players.values()].map(p => ({
-      id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y), hp: p.hp, level: p.level, xp: p.xp,
-      swing: now - p.swing < 200
+      id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y),
+      mon: p.team[p.active].sp, level: p.team[p.active].level, swing: now - p.swing < 200
     })),
-    monsters: monsters.filter(m => !m.dead).map(m => ({ id: m.id, x: Math.round(m.x), y: Math.round(m.y), hp: m.hp }))
+    monsters: monsters.filter(m => !m.dead).map(m => ({
+      id: m.id, sp: m.sp, name: SPECIES[m.sp].name, level: m.level,
+      x: Math.round(m.x), y: Math.round(m.y), ratio: m.hp / maxHp(m.sp, m.level)
+    }))
   });
 }, 50);
 
