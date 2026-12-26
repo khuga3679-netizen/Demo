@@ -21,9 +21,8 @@
   canvas { display:block; width:100%; border-radius:8px; image-rendering:pixelated; touch-action:none; }
   #log { height:84px; overflow-y:auto; font-size:13px; background:#0006; padding:4px 8px; border-radius:6px; }
   #chatbox { margin-top:6px; } #chat { width:100%; margin-top:4px; }
-  #pad { display:none; grid-template-columns:repeat(3,58px); gap:4px; justify-content:center; margin:8px 0; }
-  #pad button { height:48px; touch-action:none; user-select:none; }
-  @media (pointer:coarse) { #pad { display:grid; } }
+  #joy { position:relative; width:150px; height:150px; margin:10px auto; border-radius:50%; background:radial-gradient(#2a3358,#141a30); border:3px solid #778; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:pointer; }
+  #knob { position:absolute; left:42px; top:42px; width:60px; height:60px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#fff,#8c97c9 60%,#4a548a); box-shadow:0 4px 10px #0008; pointer-events:none; }
   #battle { position:fixed; inset:0; background:#000; z-index:5; overflow-y:auto; padding:8px; }
   #battle > div { max-width:800px; margin:0 auto; }
   #msg { min-height:44px; margin:6px 0; text-align:center; }
@@ -62,12 +61,8 @@
 <section id="play" class="hide">
   <div id="hud" class="row" style="justify-content:space-between"></div>
   <canvas id="map" width="480" height="360"></canvas>
-  <div id="pad">
-    <span></span><button data-d="up">▲</button><span></span>
-    <button data-d="left">◀</button><button id="bagbtn2">🎒</button><button data-d="right">▶</button>
-    <span></span><button data-d="down">▼</button><span></span>
-  </div>
-  <div class="row"><button id="bagbtn">🎒 กระเป๋า (B)</button><span class="dim">เดิน WASD/ลูกศร · เดินชนมอนสเตอร์เพื่อสู้ · ช่อง ✚ ฟื้นพลัง</span></div>
+  <div id="joy"><div id="knob"></div></div>
+  <div class="row"><button id="bagbtn">🎒 กระเป๋า (B)</button><span class="dim">ลากจอยสติ๊กเพื่อเดิน (หรือ WASD/ลูกศร) · เดินชนมอนสเตอร์เพื่อสู้ · ช่อง ✚ ฟื้นพลัง</span></div>
   <div id="bag" class="win hide col"></div>
 </section>
 
@@ -140,9 +135,12 @@ function connect() {
     setTimeout(connect, 2000);
   };
 }
-setInterval(() => send({ t: 'ping' }), 25000);
+let ping = 0;
+setInterval(() => send({ t: 'ping', at: performance.now() }), 2000);
 
 const on = {
+  pong(m) { ping = Math.round(performance.now() - m.at); renderHud(); },
+  pos(m) { setPos(m); },
   hello(m) {
     CLASSES = m.classes; SHAPES = m.shapes;
     const sel = $('cls'), keep = sel.value;
@@ -170,7 +168,7 @@ const on = {
   saved(m) { if (!m.quiet) addLog('💾 บันทึกเข้าห้องแล้ว'); },
   report(m) { renderReport(m.students); },
   joined(m) {
-    role = 'student'; world = m.world;
+    role = 'student'; world = m.world; setPos(m);
     joinInfo.token = m.token;
     store.set('sq-token-' + m.code + '-' + joinInfo.name, m.token);
     $('battle').classList.add('hide'); $('quiz').classList.add('hide');
@@ -181,7 +179,7 @@ const on = {
   state(m) { state = m; },
   chat(m) { addLog(m.text); },
   battle(m) { onBattle(m); },
-  battleEnd() { battle = null; $('battle').classList.add('hide'); $('quiz').classList.add('hide'); },
+  battleEnd() { battle = null; frozen = 0; $('battle').classList.add('hide'); $('quiz').classList.add('hide'); },
   question(m) { showQuiz(m); },
   result(m) { flash = m.ok ? '✅ ตอบถูก! พลังเพิ่ม' : '❌ ตอบผิด — คำตอบคือ ' + m.answer; renderBattle(); }
 };
@@ -262,13 +260,19 @@ const smooth = new Map();
 function lerp(key, x, y) {
   let s = smooth.get(key);
   if (!s || Math.hypot(x - s.x, y - s.y) > 4) smooth.set(key, s = { x, y });
-  s.x += (x - s.x) * .25; s.y += (y - s.y) * .25;
+  s.x += (x - s.x) * blend; s.y += (y - s.y) * blend;
   return s;
 }
 function drawPlay() {
+  const now = performance.now(), dt = Math.min(50, now - lastFrame);
+  lastFrame = now; blend = 1 - Math.exp(-dt / 45);
+  step(now);
+  // ตัวเราเลื่อนด้วยความเร็วคงที่ตามที่กด ไม่ต้องรอ server
+  const gx = pos.x - view.x, gy = pos.y - view.y, gap = Math.hypot(gx, gy), go = dt / STEP_MS * Math.max(1, gap);
+  if (gap <= go || gap > 4) { view.x = pos.x; view.y = pos.y; }
+  else { view.x += gx / gap * go; view.y += gy / gap * go; }
   const c = $('map').getContext('2d'), T = 32, VW = 480, VH = 360;
-  const mine = state.players.find(p => p.id === me?.id) || world.spawn;
-  const cam = lerp('cam', mine.x, mine.y);
+  const cam = view;
   const ox = Math.max(0, Math.min(24 * T - VW, (cam.x + .5) * T - VW / 2));
   const oy = Math.max(0, Math.min(18 * T - VH, (cam.y + .5) * T - VH / 2));
   c.save(); c.translate(-Math.round(ox), -Math.round(oy));
@@ -283,7 +287,7 @@ function drawPlay() {
     label(c, (m.busy ? '⚔️ ' : '') + type.name + (m.count > 1 ? ' ×' + m.count : ''), x, y - 18);
   }
   for (const p of state.players) {
-    const s = lerp('p' + p.id, p.x, p.y), x = s.x * T + 16, y = s.y * T + 16;
+    const s = p.id === me?.id ? view : lerp('p' + p.id, p.x, p.y), x = s.x * T + 16, y = s.y * T + 16;
     drawHero(c, p.cls, x, y, 1);
     label(c, (p.busy ? '⚔️ ' : '') + p.name, x, y - 20, p.id === me?.id ? '#ffd34d' : '#fff');
   }
@@ -295,7 +299,7 @@ function renderHud() {
   $('hud').replaceChildren(
     el('b', { textContent: `${me.name} · ${c.job} Lv.${me.level}` }),
     el('span', { textContent: `HP ${me.hp}/${me.maxHp} · MP ${me.mp}/${me.maxMp} · EXP ${me.xp}/${me.need}` }),
-    el('span', { className: 'dim', textContent: `ตอบถูก ${me.correct}/${me.asked}` }));
+    el('span', { className: 'dim', textContent: `ตอบถูก ${me.correct}/${me.asked} · ปิง ${ping} ms` }));
 }
 const KIND = { heal: 'ฟื้น HP', mana: 'ฟื้น MP', revive: 'ชุบชีวิต', weapon: 'อาวุธ (โจมตี +)', armor: 'เกราะ (ป้องกัน +)' };
 function renderBag() {
@@ -308,32 +312,73 @@ function renderBag() {
       btn(['weapon', 'armor'].includes(it.kind) ? 'สวมใส่' : 'ใช้', () => send({ t: 'use', item: i })))) : [el('div', { textContent: 'ยังไม่มีไอเท็ม' })]));
 }
 const toggleBag = () => { $('bag').classList.toggle('hide'); renderBag(); };
-$('bagbtn').onclick = $('bagbtn2').onclick = toggleBag;
+$('bagbtn').onclick = toggleBag;
 
-// การเดิน: กดค้างได้ ใช้ e.code จึงกดได้แม้คีย์บอร์ดเป็นภาษาไทย
+// การเดิน 8 ทิศ: กดค้างได้ ใช้ e.code จึงกดได้แม้คีย์บอร์ดเป็นภาษาไทย
 const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
-const held = new Set();
-const step = () => { if (role === 'student' && !battle && held.size) send({ t: 'move', d: [...held].pop() }); };
-const press = d => { if (!held.has(d)) { held.add(d); step(); } };
-setInterval(step, 150);
+const STEP_MS = 130, held = new Map();   // ปุ่มที่กดอยู่ → ทิศ
+let pos = { x: 0, y: 0 }, view = { x: 0, y: 0 }, epoch = 0, nextStep = 0, frozen = 0, blend = 1, lastFrame = 0;
+function setPos(m) { pos = { x: m.x, y: m.y }; view = { ...pos }; epoch = m.e; frozen = 0; }
+const open = (x, y) => world.tiles[y]?.[x] !== undefined && !'T~#'.includes(world.tiles[y][x]);
+function step(now) {
+  if (role !== 'student' || battle || !held.size || now < nextStep || now < frozen) return;
+  const dirs = new Set([...held.values()].join(' ').split(' '));
+  let dx = dirs.has('right') - dirs.has('left'), dy = dirs.has('down') - dirs.has('up');
+  // เฉียงไม่ได้ให้ไถลไปตามกำแพง
+  if (dx && dy && !(open(pos.x + dx, pos.y) && open(pos.x, pos.y + dy) && open(pos.x + dx, pos.y + dy))) {
+    if (open(pos.x + dx, pos.y)) dy = 0; else dx = 0;
+  }
+  if ((!dx && !dy) || !open(pos.x + dx, pos.y + dy)) return;
+  pos = { x: pos.x + dx, y: pos.y + dy };
+  const cost = STEP_MS * Math.hypot(dx, dy);
+  nextStep = (now - nextStep < 40 ? nextStep : now) + cost;
+  send({ t: 'move', x: pos.x, y: pos.y, e: epoch });
+  // ชนมอนสเตอร์ หยุดรอ server เปิดฉากต่อสู้
+  if (state.monsters.some(m => m.x === pos.x && m.y === pos.y)) frozen = now + ping + 250;
+}
+function press(id, d) {
+  if (held.has(id)) return;
+  // เผื่อเวลาสั้นๆ ให้กดสองปุ่มพร้อมกันเป็นแนวเฉียง
+  if (!held.size) nextStep = Math.max(nextStep, performance.now() + 25);
+  held.set(id, d);
+}
 addEventListener('keydown', e => {
   if (role !== 'student' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
   if (e.code === 'KeyB' && !e.repeat) toggleBag();
-  if (e.code === 'Enter' && !battle) { e.preventDefault(); $('chat').focus(); }
-  if (KEYS[e.code]) { e.preventDefault(); press(KEYS[e.code]); }
+  if (e.code === 'Enter' && !battle) { e.preventDefault(); held.clear(); $('chat').focus(); }
+  if (KEYS[e.code]) { e.preventDefault(); press(e.code, KEYS[e.code]); }
 });
-addEventListener('keyup', e => held.delete(KEYS[e.code]));
+addEventListener('keyup', e => held.delete(e.code));
 addEventListener('blur', () => held.clear());
-for (const b of document.querySelectorAll('#pad [data-d]')) {
-  b.onpointerdown = e => { e.preventDefault(); press(b.dataset.d); };
-  b.onpointerup = b.onpointerleave = b.onpointercancel = () => held.delete(b.dataset.d);
+// จอยสติ๊ก: แปลงมุมที่ลากเป็น 8 ทิศ
+const DIRS = ['right', 'down right', 'down', 'down left', 'left', 'up left', 'up', 'up right'];
+let joyId = null;
+function joyMove(e) {
+  if (e.pointerId !== joyId) return;
+  const r = $('joy').getBoundingClientRect();
+  const x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+  const len = Math.hypot(x, y), k = len > 48 ? 48 / len : 1;
+  $('knob').style.transform = `translate(${x * k}px, ${y * k}px)`;
+  if (len < 16) return held.delete('joy');   // ช่วงกลางไม่เดิน
+  const d = DIRS[(Math.round(Math.atan2(y, x) / (Math.PI / 4)) + 8) % 8];
+  if (held.has('joy')) held.set('joy', d); else press('joy', d);
 }
+function joyEnd() { joyId = null; held.delete('joy'); $('knob').style.transform = ''; }
+$('joy').onpointerdown = e => {
+  e.preventDefault();
+  if (joyId !== null) return;
+  joyId = e.pointerId; $('joy').setPointerCapture(joyId); joyMove(e);
+};
+$('joy').onpointermove = joyMove;
+$('joy').onpointerup = $('joy').onpointercancel = $('joy').onlostpointercapture = e => { if (e.pointerId === joyId) joyEnd(); };
+$('joy').oncontextmenu = e => e.preventDefault();
+addEventListener('blur', joyEnd);
 
 /* ---------- ฉากต่อสู้ ---------- */
 let battle = null, target = 0, menu = 'main', flash = '', queue = [], floats = [], evTimer = null, deadline = 0, shown = null, actor = null;
 function onBattle(m) {
   const fresh = !battle, newTurn = !battle || m.turn !== battle.turn;
-  battle = m; held.clear(); deadline = Date.now() + m.seconds * 1000;
+  battle = m; held.clear(); joyEnd(); deadline = Date.now() + m.seconds * 1000;
   $('battle').classList.remove('hide'); $('bag').classList.add('hide');
   if (fresh) { target = 0; flash = 'มอนสเตอร์ปรากฏตัว!'; floats = []; }
   if (newTurn) { menu = 'main'; actor = null; }
