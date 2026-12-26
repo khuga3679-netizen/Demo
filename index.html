@@ -2,188 +2,606 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Mon Quest ออนไลน์</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School Quest ออนไลน์</title>
 <style>
-  body { margin:0; overflow:hidden; background:#111; color:#fff; font-family:sans-serif; }
-  canvas { display:block; }
-  #join { position:fixed; inset:0; display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center; background:#111d; z-index:2; }
-  input, button, select { font-size:16px; padding:10px; border-radius:8px; border:1px solid #666; background:#222; color:#fff; }
-  #hud { position:fixed; top:10px; left:10px; background:#0009; padding:8px 12px; border-radius:8px; }
-  #chat { position:fixed; left:10px; bottom:10px; width:min(320px,60vw); }
-  #log { max-height:140px; overflow:hidden; font-size:14px; text-shadow:0 0 3px #000; margin-bottom:6px; }
-  #text { width:100%; box-sizing:border-box; }
-  #pad { position:fixed; right:10px; bottom:70px; display:none; grid-template-columns:repeat(3,54px); gap:4px; }
-  #pad button { height:54px; touch-action:none; user-select:none; }
-  #team { position:fixed; top:56px; left:10px; display:flex; flex-direction:column; gap:4px; }
-  #team button { font-size:13px; padding:5px 8px; text-align:left; background:#000a; }
-  #team button.on { border-color:#ffcc33; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0c0f1d; color:#fff; font-family:'Sarabun',sans-serif; font-size:15px; }
+  input, button, select, textarea { font:inherit; padding:8px 10px; border-radius:6px; border:1px solid #778; background:#1b2138; color:#fff; }
+  button { cursor:pointer; } button:disabled { opacity:.4; cursor:default; }
+  button.on { border-color:#ffd34d; background:#3a3418; }
+  .hide { display:none !important; }
+  .win { background:linear-gradient(#2336a8,#0d155c); border:3px solid #e8e8f4; border-radius:10px; box-shadow:0 0 0 2px #223; padding:10px; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .col { display:flex; flex-direction:column; gap:8px; }
+  .dim { color:#aab; font-size:13px; }
+  #home { max-width:420px; margin:0 auto; padding:16px; }
+  #home h1 { text-align:center; margin:10px 0; }
+  #play, #edit { max-width:1000px; margin:0 auto; padding:8px; }
+  canvas { display:block; width:100%; border-radius:8px; image-rendering:pixelated; touch-action:none; }
+  #log { height:84px; overflow-y:auto; font-size:13px; background:#0006; padding:4px 8px; border-radius:6px; }
+  #chatbox { margin-top:6px; } #chat { width:100%; margin-top:4px; }
+  #pad { display:none; grid-template-columns:repeat(3,58px); gap:4px; justify-content:center; margin:8px 0; }
+  #pad button { height:48px; touch-action:none; user-select:none; }
   @media (pointer:coarse) { #pad { display:grid; } }
+  #battle { position:fixed; inset:0; background:#000; z-index:5; overflow-y:auto; padding:8px; }
+  #battle > div { max-width:800px; margin:0 auto; }
+  #msg { min-height:44px; margin:6px 0; text-align:center; }
+  #menus { display:grid; grid-template-columns:1fr 1.4fr; gap:6px; }
+  #cmds button { text-align:left; width:100%; background:transparent; border-color:transparent; }
+  #cmds button:not(:disabled):hover, #cmds button.on { border-color:#fff; }
+  #party div { display:flex; justify-content:space-between; gap:6px; font-size:14px; }
+  #quiz { position:fixed; inset:0; background:#000c; z-index:9; display:flex; align-items:center; justify-content:center; padding:12px; }
+  #quiz > div { width:min(520px,100%); }
+  .card { border:1px solid #445; border-radius:8px; padding:10px; background:#141a30; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:6px; }
+  label { display:flex; flex-direction:column; font-size:12px; color:#bbc; gap:2px; }
+  table { border-collapse:collapse; width:100%; } td, th { border:1px solid #445; padding:5px 8px; text-align:left; }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="join">
-  <h2>Mon Quest ออนไลน์</h2>
-  <input id="name" maxlength="12" placeholder="ชื่อตัวละคร">
-  <select id="starter">
-    <option value="ember">🔥 ถ่านน้อย (ไฟ)</option>
-    <option value="drop">💧 หยดใส (น้ำ)</option>
-    <option value="sprout">🌿 ใบอ่อน (หญ้า)</option>
-  </select>
-  <button id="start">เข้าเกม</button>
-  <div id="status">เดิน WASD/ลูกศร · ตี Space · จับ F · สลับตัว 1-6 · แชท Enter</div>
+
+<section id="home" class="col">
+  <h1>⚔️ School Quest ออนไลน์</h1>
+  <div class="win col">
+    <b>🎒 นักเรียน</b>
+    <input id="code" maxlength="5" placeholder="รหัสห้องจากครู" autocapitalize="characters">
+    <input id="name" maxlength="12" placeholder="ชื่อตัวละคร">
+    <select id="cls"></select>
+    <div id="clsinfo" class="dim"></div>
+    <button id="join">เข้าห้องเรียน</button>
+  </div>
+  <div class="win col">
+    <b>👩‍🏫 ครู</b>
+    <button id="create">สร้างห้องใหม่</button>
+    <button id="resume" class="hide"></button>
+  </div>
+  <div id="status" class="dim" style="text-align:center">กำลังเชื่อมต่อ... (server ฟรีอาจใช้เวลาตื่นสักครู่)</div>
+</section>
+
+<section id="play" class="hide">
+  <div id="hud" class="row" style="justify-content:space-between"></div>
+  <canvas id="map" width="480" height="360"></canvas>
+  <div id="pad">
+    <span></span><button data-d="up">▲</button><span></span>
+    <button data-d="left">◀</button><button id="bagbtn2">🎒</button><button data-d="right">▶</button>
+    <span></span><button data-d="down">▼</button><span></span>
+  </div>
+  <div class="row"><button id="bagbtn">🎒 กระเป๋า (B)</button><span class="dim">เดิน WASD/ลูกศร · เดินชนมอนสเตอร์เพื่อสู้ · ช่อง ✚ ฟื้นพลัง</span></div>
+  <div id="bag" class="win hide col"></div>
+</section>
+
+<section id="edit" class="hide col">
+  <div class="row" style="justify-content:space-between">
+    <div>รหัสห้อง: <b id="roomcode" style="font-size:26px;letter-spacing:3px;color:#ffd34d"></b></div>
+    <div class="row">
+      <button id="save">💾 บันทึกเข้าห้อง</button>
+      <button id="export">ส่งออกไฟล์โลก</button>
+      <button id="import">นำเข้าไฟล์</button>
+      <input type="file" id="file" accept=".json" class="hide">
+    </div>
+  </div>
+  <div class="row" id="tabs">
+    <button data-tab="tmap" class="on">🗺️ แผนที่</button><button data-tab="tmon">👾 มอนสเตอร์</button>
+    <button data-tab="titem">🎁 ไอเท็ม</button><button data-tab="tstu">📊 นักเรียน</button>
+  </div>
+  <div id="tmap" class="tab col">
+    <div class="row" id="tools"></div>
+    <div class="row">
+      <label>มอนสเตอร์ที่จะวาง<select id="pmon"></select></label>
+      <label>จำนวนในกลุ่ม<select id="pcount"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <label>ของในหีบ<select id="pitem"></select></label>
+    </div>
+    <canvas id="emap" width="768" height="576"></canvas>
+  </div>
+  <div id="tmon" class="tab col hide"></div>
+  <div id="titem" class="tab col hide"></div>
+  <div id="tstu" class="tab col hide"></div>
+</section>
+
+<div id="chatbox" class="hide" style="max-width:1000px;margin:0 auto;padding:0 8px 8px">
+  <div id="log"></div><input id="chat" maxlength="100" placeholder="พิมพ์แชทแล้วกด Enter">
 </div>
-<div id="hud"></div>
-<div id="team"></div>
-<div id="chat"><div id="log"></div><input id="text" maxlength="80" placeholder="กด Enter เพื่อแชท"></div>
-<div id="pad">
-  <span></span><button data-k="up">▲</button><span></span>
-  <button data-k="left">◀</button><button data-k="attack">⚔</button><button data-k="right">▶</button>
-  <span></span><button data-k="down">▼</button><button data-k="capture">🔮</button>
-</div>
+
+<div id="battle" class="hide"><div>
+  <canvas id="bc" width="640" height="300"></canvas>
+  <div id="msg" class="win"></div>
+  <div id="menus"><div id="cmds" class="win col"></div><div id="party" class="win col"></div></div>
+</div></div>
+<div id="quiz" class="hide"><div class="win col"></div></div>
+
 <script>
 const $ = id => document.getElementById(id);
-const canvas = $('c'), ctx = canvas.getContext('2d');
-let ws, myId, W = 1600, H = 1200, state = { players: [], monsters: [] };
-const keys = { up:false, down:false, left:false, right:false };
-const smooth = new Map();
-let mine = null, teamHtml = '', ping = 0, pred = null, last = performance.now();
+// ข้อความจากผู้ใช้ใส่ผ่าน textContent เท่านั้น (กันการแทรกสคริปต์)
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids.filter(k => k !== null && k !== false));
+  return e;
+}
+const btn = (text, onclick, extra = {}) => el('button', { textContent: text, onclick, type: 'button', ...extra });
+const opt = (value, text) => el('option', { value, textContent: text });
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+let ws, CLASSES = {}, SHAPES = [], role = null, world = null, me = null, joinInfo = null;
+let state = { players: [], monsters: [] };
 const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
-function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
-addEventListener('resize', resize); resize();
-
-function join() {
-  if (location.protocol === 'file:') { $('status').textContent = 'ต้องรัน node server.js แล้วเปิด http://localhost:8080'; return; }
-  if (ws && ws.readyState < 2) return;
-  $('status').textContent = 'กำลังเชื่อมต่อ...';
+/* ---------- เชื่อมต่อ ---------- */
+function connect() {
+  if (location.protocol === 'file:') return $('status').textContent = 'ต้องรัน node server.js แล้วเปิด http://localhost:8080';
   ws = new WebSocket(location.origin.replace('http', 'ws'));
-  ws.onopen = () => send({ t:'join', name: $('name').value, starter: $('starter').value });
-  ws.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.t === 'welcome') { myId = m.id; W = m.W; H = m.H; $('join').style.display = 'none'; $('name').blur(); $('start').blur(); $('starter').blur(); }
-    if (m.t === 'state') state = m;
-    if (m.t === 'me') { mine = m; showTeam(); }
-    if (m.t === 'pong') ping = Math.round(performance.now() - m.at);
-    if (m.t === 'chat') {
-      const line = document.createElement('div');
-      line.textContent = m.text;
-      $('log').append(line);
-      while ($('log').children.length > 6) $('log').firstChild.remove();
-    }
+  ws.onmessage = e => { const m = JSON.parse(e.data); on[m.t]?.(m); };
+  ws.onclose = () => {
+    $('status').textContent = 'หลุดการเชื่อมต่อ กำลังต่อใหม่...';
+    setTimeout(connect, 2000);
   };
-  ws.onclose = () => { $('join').style.display = 'flex'; $('status').textContent = 'หลุดการเชื่อมต่อ กดเข้าเกมอีกครั้ง'; };
 }
-$('start').onclick = join;
-// ชื่อมอนสเตอร์มาจาก server เราเอง ส่วนชื่อผู้เล่นไม่ได้ใส่ใน innerHTML
-function showTeam() {
-  const html = mine.team.map((t, i) =>
-    `<button data-i="${i}" class="${i === mine.active ? 'on' : ''}">${i + 1}. ${t.name} Lv.${t.level} · ${t.hp}/${t.max}</button>`).join('');
-  if (html !== teamHtml) $('team').innerHTML = teamHtml = html;
-}
-$('team').onpointerdown = e => { const i = e.target.dataset.i; if (i !== undefined) send({ t:'switch', i:+i }); e.preventDefault(); };
-setInterval(() => send({ t:'ping', at: performance.now() }), 1000);
-$('name').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) join(); };
+setInterval(() => send({ t: 'ping' }), 25000);
 
-// ใช้ e.code จึงกดได้แม้คีย์บอร์ดเป็นภาษาไทย
-const map = { KeyW:'up', ArrowUp:'up', KeyS:'down', ArrowDown:'down', KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right' };
-function setKey(k, v) { if (keys[k] !== v) { keys[k] = v; send({ t:'keys', ...keys }); } }
-addEventListener('keydown', e => {
-  if (['INPUT','SELECT'].includes(document.activeElement.tagName)) return;
-  if (e.code === 'KeyF' && !e.repeat) send({ t:'capture' });
-  if (/^Digit[1-6]$/.test(e.code)) send({ t:'switch', i: +e.code.slice(5) - 1 });
-  if (map[e.code]) { e.preventDefault(); setKey(map[e.code], true); }
-  if (e.code === 'Space') { e.preventDefault(); send({ t:'attack' }); }
-  if (e.code === 'Enter') { e.preventDefault(); Object.keys(keys).forEach(k => setKey(k, false)); $('text').focus(); }
-});
-addEventListener('keyup', e => { if (map[e.code]) setKey(map[e.code], false); });
-addEventListener('blur', () => Object.keys(keys).forEach(k => setKey(k, false)));
-$('text').onkeydown = e => {
-  if (e.key !== 'Enter' || e.isComposing) return;
-  e.stopPropagation();
-  send({ t:'chat', text: $('text').value });
-  $('text').value = ''; $('text').blur();
+const on = {
+  hello(m) {
+    CLASSES = m.classes; SHAPES = m.shapes;
+    const sel = $('cls'), keep = sel.value;
+    sel.replaceChildren(...Object.entries(CLASSES).map(([k, c]) => opt(k, `${c.job} — ${c.subject}`)));
+    if (keep) sel.value = keep;
+    sel.onchange(); $('status').textContent = 'เชื่อมต่อแล้ว';
+    // ต่อกลับอัตโนมัติหลังเน็ตหลุด
+    if (role === 'teacher') send({ t: 'resume', ...store.get('sq-teacher') });
+    if (role === 'student') send(joinInfo);
+    const t = store.get('sq-teacher');
+    if (t && !role) { $('resume').textContent = `กลับเข้าห้อง ${t.code}`; $('resume').classList.remove('hide'); }
+  },
+  error(m) {
+    $('status').textContent = m.text;
+    if (m.gone) { $('resume').classList.add('hide'); }
+    if (role) { role = null; show('home'); }
+  },
+  teacher(m) {
+    const first = role !== 'teacher';
+    role = 'teacher';
+    store.set('sq-teacher', { code: m.code, key: m.key });
+    $('roomcode').textContent = m.code;
+    if (first) { world = m.world; store.set('sq-world', world); show('edit'); renderEditor(); }
+  },
+  saved(m) { if (!m.quiet) addLog('💾 บันทึกเข้าห้องแล้ว'); },
+  report(m) { renderReport(m.students); },
+  joined(m) {
+    role = 'student'; world = m.world;
+    joinInfo.token = m.token;
+    store.set('sq-token-' + m.code + '-' + joinInfo.name, m.token);
+    $('battle').classList.add('hide'); $('quiz').classList.add('hide');
+    show('play');
+  },
+  world(m) { world = m.world; },
+  me(m) { me = m; renderHud(); if (!$('bag').classList.contains('hide')) renderBag(); },
+  state(m) { state = m; },
+  chat(m) { addLog(m.text); },
+  battle(m) { onBattle(m); },
+  battleEnd() { battle = null; $('battle').classList.add('hide'); $('quiz').classList.add('hide'); },
+  question(m) { showQuiz(m); },
+  result(m) { flash = m.ok ? '✅ ตอบถูก! พลังเพิ่ม' : '❌ ตอบผิด — คำตอบคือ ' + m.answer; renderBattle(); }
 };
-for (const b of document.querySelectorAll('#pad button')) {
-  const k = b.dataset.k;
-  const act = k === 'attack' || k === 'capture';
-  b.onpointerdown = () => act ? send({ t:k }) : setKey(k, true);
-  b.onpointerup = b.onpointerleave = b.onpointercancel = () => { if (!act) setKey(k, false); };
+
+function show(id) {
+  for (const s of ['home', 'play', 'edit']) $(s).classList.toggle('hide', s !== id);
+  $('chatbox').classList.toggle('hide', id === 'home');
+}
+function addLog(text) {
+  $('log').append(el('div', { textContent: text }));
+  while ($('log').children.length > 50) $('log').firstChild.remove();
+  $('log').scrollTop = 1e6;
+}
+$('chat').onkeydown = e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  send({ t: 'chat', text: e.target.value }); e.target.value = ''; e.target.blur();
+};
+
+/* ---------- หน้าแรก ---------- */
+$('cls').onchange = () => {
+  const c = CLASSES[$('cls').value];
+  if (c) $('clsinfo').textContent = `HP ${c.hp} · MP ${c.mp} · โจมตี ${c.atk} · ป้องกัน ${c.def} · ทักษะ: ${c.skills.map(k => k.name + (k.lv > 1 ? ` (Lv.${k.lv})` : '')).join(', ')}`;
+};
+$('join').onclick = () => {
+  const code = $('code').value.trim().toUpperCase(), name = $('name').value.trim().slice(0, 12);
+  joinInfo = { t: 'join', code, name, cls: $('cls').value, token: store.get('sq-token-' + code + '-' + name) };
+  send(joinInfo);
+};
+$('create').onclick = () => send({ t: 'create', world: store.get('sq-world') });
+$('resume').onclick = () => send({ t: 'resume', ...store.get('sq-teacher') });
+$('code').value = new URLSearchParams(location.search).get('room') || '';
+
+/* ---------- ภาพวาด (วาดด้วยโค้ดทั้งหมด) ---------- */
+function circle(c, x, y, r, color) { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+function poly(c, color, pts) { c.fillStyle = color; c.beginPath(); pts.forEach(([x, y]) => c.lineTo(x, y)); c.fill(); }
+function drawMonster(c, shape, color, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s);
+  if (shape === 'slime') { c.fillStyle = color; c.beginPath(); c.ellipse(0, 4, 15, 11, 0, 0, 7); c.fill(); circle(c, 0, -3, 9, color); }
+  if (shape === 'bat') { poly(c, color, [[-5,-2],[-19,-12],[-16,6],[-10,1],[-5,8]]); poly(c, color, [[5,-2],[19,-12],[16,6],[10,1],[5,8]]); circle(c, 0, 0, 9, color); poly(c, color, [[-7,-5],[-6,-15],[-1,-8]]); poly(c, color, [[7,-5],[6,-15],[1,-8]]); }
+  if (shape === 'ghost') { circle(c, 0, -4, 12, color); poly(c, color, [[-12,-4],[12,-4],[12,15],[7,10],[3,15],[-2,10],[-7,15],[-12,10]]); }
+  if (shape === 'golem') { c.fillStyle = color; c.fillRect(-10,-14,20,14); c.fillRect(-14,0,28,13); c.fillRect(-19,1,5,13); c.fillRect(14,1,5,13); c.fillRect(-11,13,8,5); c.fillRect(3,13,8,5); }
+  if (shape === 'flame') { poly(c, color, [[0,-19],[8,-6],[13,-11],[14,8],[7,15],[-7,15],[-14,8],[-10,-8],[-5,-4]]); }
+  if (shape === 'sprout') { circle(c, 0, 4, 11, color); poly(c, '#3fbf5a', [[0,-6],[-14,-16],[-10,-4]]); poly(c, '#3fbf5a', [[0,-6],[14,-16],[10,-4]]); }
+  circle(c, -4, -1, 2.6, '#fff'); circle(c, 4, -1, 2.6, '#fff'); circle(c, -3.5, -1, 1.3, '#000'); circle(c, 3.5, -1, 1.3, '#000');
+  c.restore();
+}
+function drawHero(c, cls, x, y, s, down) {
+  const color = CLASSES[cls]?.color || '#ccc';
+  c.save(); c.translate(x, y); c.scale(s, s);
+  if (down) { c.rotate(-Math.PI / 2); c.globalAlpha = .55; }
+  c.fillStyle = '#334'; c.fillRect(-6, 9, 4, 7); c.fillRect(2, 9, 4, 7);
+  poly(c, color, [[-8,-1],[8,-1],[10,11],[-10,11]]);
+  circle(c, 0, -7, 7.5, '#f4c9a0');
+  poly(c, color, [[-9,-9],[9,-9],[5,-16],[-5,-16]]);
+  c.fillStyle = '#222'; c.fillRect(-4, -7, 2, 2); c.fillRect(2, -7, 2, 2);
+  c.restore();
+}
+function drawChest(c, x, y) {
+  c.fillStyle = '#8b5a2b'; c.fillRect(x - 10, y - 6, 20, 15);
+  c.fillStyle = '#e8c14a'; c.fillRect(x - 10, y - 1, 20, 3); c.fillRect(x - 2, y - 2, 4, 7);
+}
+function drawTile(c, t, x, y, T) {
+  const base = { '.': '#3a7a3f', ',': '#b09463', 'T': '#2d5c33', '~': '#2a5fa8', '#': '#6a6a75', '+': '#3a7a3f' }[t];
+  c.fillStyle = base; c.fillRect(x, y, T, T);
+  c.fillStyle = '#0000001a'; if ((x / T + y / T) % 2) c.fillRect(x, y, T, T);
+  if (t === 'T') { c.fillStyle = '#5a3a1e'; c.fillRect(x + T * .43, y + T * .6, T * .14, T * .35); circle(c, x + T / 2, y + T * .42, T * .36, '#1d7a35'); }
+  if (t === '~') { c.fillStyle = '#ffffff44'; c.fillRect(x + T * .15, y + T * .3, T * .3, 2); c.fillRect(x + T * .5, y + T * .65, T * .3, 2); }
+  if (t === '#') { c.strokeStyle = '#0006'; c.strokeRect(x + 1, y + 1, T - 2, T / 2 - 1); c.strokeRect(x + T / 4, y + T / 2, T / 2, T / 2 - 1); }
+  if (t === '+') { circle(c, x + T / 2, y + T / 2, T * .42, '#aef4ff88'); c.fillStyle = '#fff'; c.fillRect(x + T * .43, y + T * .22, T * .14, T * .56); c.fillRect(x + T * .22, y + T * .43, T * .56, T * .14); }
+}
+function label(c, text, x, y, color = '#fff') {
+  c.textAlign = 'center'; c.lineWidth = 3; c.strokeStyle = '#000'; c.strokeText(text, x, y);
+  c.fillStyle = color; c.fillText(text, x, y);
 }
 
-// เลื่อนตำแหน่งให้นุ่มนวลระหว่างรอข้อมูลจาก server
-function lerp(key, o) {
+/* ---------- แผนที่ฝั่งนักเรียน ---------- */
+const smooth = new Map();
+function lerp(key, x, y) {
   let s = smooth.get(key);
-  if (!s || Math.hypot(o.x - s.x, o.y - s.y) > 200) smooth.set(key, s = { x:o.x, y:o.y });
-  s.x += (o.x - s.x) * 0.3; s.y += (o.y - s.y) * 0.3;
+  if (!s || Math.hypot(x - s.x, y - s.y) > 4) smooth.set(key, s = { x, y });
+  s.x += (x - s.x) * .25; s.y += (y - s.y) * .25;
   return s;
 }
-function bar(x, y, ratio) {
-  ctx.fillStyle = '#400'; ctx.fillRect(x - 20, y, 40, 5);
-  ctx.fillStyle = '#4e4'; ctx.fillRect(x - 20, y, 40 * Math.max(0, ratio), 5);
-}
-function circle(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
-
-// ขยับตัวเราทันทีบนจอ แล้วค่อยปรับเข้าหาตำแหน่งจริงจาก server
-function predict(me) {
-  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
-  last = now;
-  if (!me) { pred = null; return { x: W / 2, y: H / 2 }; }
-  if (!pred || Math.hypot(me.x - pred.x, me.y - pred.y) > 150) pred = { x: me.x, y: me.y };
-  const dx = keys.right - keys.left, dy = keys.down - keys.up, len = Math.hypot(dx, dy);
-  if (len) {
-    pred.x = Math.max(20, Math.min(W - 20, pred.x + dx / len * 180 * dt));
-    pred.y = Math.max(20, Math.min(H - 20, pred.y + dy / len * 180 * dt));
-  } else {
-    const k = 1 - Math.pow(0.02, dt);
-    pred.x += (me.x - pred.x) * k; pred.y += (me.y - pred.y) * k;
-  }
-  return pred;
-}
-
-// วาดมอนสเตอร์ของเราเอง
-function monster(sp, x, y) {
-  const shape = (color, pts) => { ctx.fillStyle = color; ctx.beginPath(); pts(); ctx.fill(); };
-  if (sp === 'ember') shape('#ff8a2a', () => { ctx.moveTo(x, y - 24); ctx.quadraticCurveTo(x + 22, y, x + 12, y + 12); ctx.quadraticCurveTo(x, y + 20, x - 12, y + 12); ctx.quadraticCurveTo(x - 22, y, x, y - 24); });
-  if (sp === 'drop') shape('#4db8ff', () => { ctx.moveTo(x, y - 22); ctx.lineTo(x + 13, y - 3); ctx.arc(x, y + 3, 14, -0.45, Math.PI + 0.45); ctx.closePath(); });
-  if (sp === 'sprout') { circle(x, y + 3, 13, '#b6e36a'); shape('#2fae4a', () => { ctx.ellipse(x - 8, y - 14, 10, 5, 0.6, 0, 7); ctx.ellipse(x + 8, y - 14, 10, 5, -0.6, 0, 7); }); }
-  if (sp === 'zap') { circle(x - 9, y + 2, 10, '#ffe95c'); circle(x + 9, y + 2, 10, '#ffe95c'); circle(x, y - 5, 12, '#ffe95c'); shape('#ffb300', () => { ctx.moveTo(x - 3, y + 11); ctx.lineTo(x + 6, y + 11); ctx.lineTo(x - 1, y + 23); }); }
-  if (sp === 'pebble') shape('#a89a8a', () => { [[-16,6],[-11,-10],[4,-15],[16,-3],[12,13],[-6,15]].forEach(([a, b]) => ctx.lineTo(x + a, y + b)); });
-  circle(x - 5, y + 1, 2.5, '#000'); circle(x + 5, y + 1, 2.5, '#000');
-}
-
-function draw() {
-  requestAnimationFrame(draw);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#111'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const me = state.players.find(p => p.id === myId);
-  const cam = predict(me);
-  ctx.translate(Math.round(canvas.width / 2 - cam.x), Math.round(canvas.height / 2 - cam.y));
-  for (let x = 0; x < W; x += 80) for (let y = 0; y < H; y += 80) {
-    ctx.fillStyle = (x + y) / 80 % 2 ? '#2f6b3a' : '#347440';
-    ctx.fillRect(x, y, 80, 80);
-  }
-  circle(W / 2, H / 2, 90, '#ffffff33');
-  ctx.textAlign = 'center'; ctx.font = '13px sans-serif';
-  ctx.fillStyle = '#fff'; ctx.fillText('วงฟื้นพลัง + เติมผลึก', W / 2, H / 2 - 98);
+function drawPlay() {
+  const c = $('map').getContext('2d'), T = 32, VW = 480, VH = 360;
+  const mine = state.players.find(p => p.id === me?.id) || world.spawn;
+  const cam = lerp('cam', mine.x, mine.y);
+  const ox = Math.max(0, Math.min(24 * T - VW, (cam.x + .5) * T - VW / 2));
+  const oy = Math.max(0, Math.min(18 * T - VH, (cam.y + .5) * T - VH / 2));
+  c.save(); c.translate(-Math.round(ox), -Math.round(oy));
+  world.tiles.forEach((row, y) => [...row].forEach((t, x) => drawTile(c, t, x * T, y * T, T)));
+  c.font = '11px sans-serif';
+  for (const ch of world.chests) if (!me?.opened.includes(ch.id)) drawChest(c, ch.x * T + 16, ch.y * T + 16);
   for (const m of state.monsters) {
-    const s = lerp('m' + m.id, m);
-    monster(m.sp, s.x, s.y);
-    bar(s.x, s.y - 32, m.ratio);
-    ctx.fillStyle = '#fff'; ctx.fillText(`${m.name} Lv.${m.level}`, s.x, s.y - 37);
+    const type = world.monsterTypes.find(t => t.id === m.type);
+    if (!type) continue;
+    const x = m.x * T + 16, y = m.y * T + 16;
+    drawMonster(c, type.shape, type.color, x, y + Math.sin(Date.now() / 300 + m.x) * 2, .9);
+    label(c, (m.busy ? '⚔️ ' : '') + type.name + (m.count > 1 ? ' ×' + m.count : ''), x, y - 18);
   }
   for (const p of state.players) {
-    const s = p.id === myId ? cam : lerp('p' + p.id, p);
-    if (p.swing) { ctx.strokeStyle = '#fff8'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(s.x, s.y, 70, 0, 7); ctx.stroke(); }
-    monster(p.mon, s.x - 34, s.y + 12);
-    ctx.fillStyle = p.id === myId ? '#ffcc33' : '#ff7755'; ctx.fillRect(s.x - 10, s.y - 4, 20, 24);
-    circle(s.x, s.y - 12, 11, '#ffd9b3');
-    ctx.fillStyle = '#fff'; ctx.fillText(p.name, s.x, s.y - 30);
+    const s = lerp('p' + p.id, p.x, p.y), x = s.x * T + 16, y = s.y * T + 16;
+    drawHero(c, p.cls, x, y, 1);
+    label(c, (p.busy ? '⚔️ ' : '') + p.name, x, y - 20, p.id === me?.id ? '#ffd34d' : '#fff');
   }
-  $('hud').textContent = me && mine ? `ผลึก 🔮 ${mine.crystals} · ออนไลน์ ${state.players.length} · ปิง ${ping} ms` : 'ยังไม่ได้เข้าเกม';
+  c.restore();
 }
-draw();
+function renderHud() {
+  if (!me) return;
+  const c = CLASSES[me.cls];
+  $('hud').replaceChildren(
+    el('b', { textContent: `${me.name} · ${c.job} Lv.${me.level}` }),
+    el('span', { textContent: `HP ${me.hp}/${me.maxHp} · MP ${me.mp}/${me.maxMp} · EXP ${me.xp}/${me.need}` }),
+    el('span', { className: 'dim', textContent: `ตอบถูก ${me.correct}/${me.asked}` }));
+}
+const KIND = { heal: 'ฟื้น HP', mana: 'ฟื้น MP', revive: 'ชุบชีวิต', weapon: 'อาวุธ (โจมตี +)', armor: 'เกราะ (ป้องกัน +)' };
+function renderBag() {
+  if (!me) return;
+  $('bag').replaceChildren(
+    el('b', { textContent: 'กระเป๋า' }),
+    el('div', { className: 'dim', textContent: `อาวุธ: ${me.weapon?.name || '-'} · เกราะ: ${me.armor?.name || '-'} · โจมตี ${me.atk} ป้องกัน ${me.def}` }),
+    ...(me.inv.length ? me.inv.map((it, i) => el('div', { className: 'row' },
+      el('span', { textContent: `${it.name} ×${it.n} — ${KIND[it.kind]} ${it.power}` }),
+      btn(['weapon', 'armor'].includes(it.kind) ? 'สวมใส่' : 'ใช้', () => send({ t: 'use', item: i })))) : [el('div', { textContent: 'ยังไม่มีไอเท็ม' })]));
+}
+const toggleBag = () => { $('bag').classList.toggle('hide'); renderBag(); };
+$('bagbtn').onclick = $('bagbtn2').onclick = toggleBag;
+
+// การเดิน: กดค้างได้ ใช้ e.code จึงกดได้แม้คีย์บอร์ดเป็นภาษาไทย
+const KEYS = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+const held = new Set();
+const step = () => { if (role === 'student' && !battle && held.size) send({ t: 'move', d: [...held].pop() }); };
+const press = d => { if (!held.has(d)) { held.add(d); step(); } };
+setInterval(step, 150);
+addEventListener('keydown', e => {
+  if (role !== 'student' || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  if (e.code === 'KeyB' && !e.repeat) toggleBag();
+  if (e.code === 'Enter' && !battle) { e.preventDefault(); $('chat').focus(); }
+  if (KEYS[e.code]) { e.preventDefault(); press(KEYS[e.code]); }
+});
+addEventListener('keyup', e => held.delete(KEYS[e.code]));
+addEventListener('blur', () => held.clear());
+for (const b of document.querySelectorAll('#pad [data-d]')) {
+  b.onpointerdown = e => { e.preventDefault(); press(b.dataset.d); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = () => held.delete(b.dataset.d);
+}
+
+/* ---------- ฉากต่อสู้ ---------- */
+let battle = null, target = 0, menu = 'main', flash = '', queue = [], floats = [], evTimer = null, deadline = 0, shown = null, actor = null;
+function onBattle(m) {
+  const fresh = !battle, newTurn = !battle || m.turn !== battle.turn;
+  battle = m; held.clear(); deadline = Date.now() + m.seconds * 1000;
+  $('battle').classList.remove('hide'); $('bag').classList.add('hide');
+  if (fresh) { target = 0; flash = 'มอนสเตอร์ปรากฏตัว!'; floats = []; }
+  if (newTurn) { menu = 'main'; actor = null; }
+  if (m.phase !== 'choose') $('quiz').classList.add('hide');
+  if (m.events) play(m.events);
+  else {
+    clearInterval(evTimer); evTimer = null;
+    shown = { e: m.enemies.map(e => e.hp), h: Object.fromEntries(m.heroes.map(h => [h.id, h.hp])) };
+  }
+  if (m.enemies[target]?.hp <= 0) target = m.enemies.findIndex(e => e.hp > 0);
+  renderBattle();
+}
+// เล่นเหตุการณ์ทีละอย่าง ค่า HP บนจอลดตามจังหวะ
+function play(events) {
+  clearInterval(evTimer); queue = [...events];
+  const next = () => {
+    let ev = queue.shift();
+    if (!ev) { clearInterval(evTimer); evTimer = null; return renderBattle(); }
+    if (ev.text) { flash = ev.text; actor = ev.actor ?? null; }
+    while (ev) {
+      if (ev.side) {
+        const key = ev.side === 'e' ? ev.i : ev.id;
+        shown[ev.side][key] = Math.max(0, (shown[ev.side][key] ?? 0) + ev.n);
+        floats.push({ side: ev.side, key, n: ev.n, at: Date.now() });
+      }
+      ev = queue[0]?.side ? queue.shift() : null;
+    }
+    renderBattle();
+  };
+  evTimer = setInterval(next, 650); next();
+}
+const enemyPos = i => { const n = battle.enemies.length; return { x: n > 2 ? 90 + (i % 2) * 120 : 150, y: n > 2 ? 110 + Math.floor(i / 2) * 110 : n === 2 ? 100 + i * 120 : 160 }; };
+const heroPos = i => ({ x: 480 + i * 30, y: 65 + i * 62 });
+function drawBattle() {
+  const c = $('bc').getContext('2d');
+  const sky = c.createLinearGradient(0, 0, 0, 300);
+  sky.addColorStop(0, '#1b1f4a'); sky.addColorStop(.35, '#5566a8'); sky.addColorStop(.36, '#4b7a44'); sky.addColorStop(1, '#2a4a2a');
+  c.fillStyle = sky; c.fillRect(0, 0, 640, 300);
+  poly(c, '#353b6e', [[0,108],[90,45],[180,108],[260,60],[370,108],[470,40],[560,108],[640,70],[640,108]]);
+  c.font = '14px sans-serif';
+  battle.enemies.forEach((e, i) => {
+    if (shown.e[i] <= 0) return;
+    const p = enemyPos(i), hurt = floats.some(f => f.side === 'e' && f.key === i && Date.now() - f.at < 250);
+    drawMonster(c, battle.shape, hurt ? '#ffffff' : battle.color, p.x + (hurt ? Math.random() * 8 - 4 : 0), p.y, 2.6);
+    c.fillStyle = '#400'; c.fillRect(p.x - 35, p.y + 46, 70, 6);
+    c.fillStyle = '#4e4'; c.fillRect(p.x - 35, p.y + 46, 70 * shown.e[i] / e.max, 6);
+    label(c, (i === target ? '▶ ' : '') + e.name, p.x, p.y - 52, i === target ? '#ffd34d' : '#fff');
+  });
+  battle.heroes.forEach((h, i) => {
+    const p = heroPos(i), x = p.x - (actor === h.id ? 30 : 0);
+    drawHero(c, h.cls, x, p.y, 1.9, shown.h[h.id] <= 0);
+    label(c, h.name, x, p.y - 34, h.id === me?.id ? '#ffd34d' : '#fff');
+  });
+  c.font = 'bold 22px sans-serif';
+  floats = floats.filter(f => Date.now() - f.at < 900);
+  for (const f of floats) {
+    const i = f.side === 'e' ? f.key : battle.heroes.findIndex(h => h.id === f.key);
+    if (i < 0) continue;
+    const p = f.side === 'e' ? enemyPos(i) : heroPos(i);
+    label(c, String(Math.abs(f.n)), p.x, p.y - 10 - (Date.now() - f.at) / 30, f.n > 0 ? '#7f7' : '#fff');
+  }
+}
+$('bc').onclick = e => {
+  if (!battle) return;
+  const r = e.target.getBoundingClientRect(), x = (e.clientX - r.left) * 640 / r.width, y = (e.clientY - r.top) * 300 / r.height;
+  battle.enemies.forEach((en, i) => { const p = enemyPos(i); if (en.hp > 0 && Math.hypot(p.x - x, p.y - y) < 55) target = i; });
+};
+function renderBattle() {
+  if (!battle) return;
+  const mine = battle.heroes.find(h => h.id === me?.id);
+  const canAct = battle.phase === 'choose' && !evTimer && mine && mine.hp > 0 && !mine.ready;
+  const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  $('msg').textContent = evTimer ? flash : battle.waiting ? 'เข้าร่วมแล้ว รอเทิร์นถัดไป...' :
+    canAct ? `เทิร์น ${battle.turn} — เลือกคำสั่ง (${left} วิ) · แตะมอนสเตอร์เพื่อเลือกเป้าหมาย${flash && battle.turn === 1 ? ' · ' + flash : ''}` :
+    mine?.hp <= 0 ? 'คุณหมดแรง รอเพื่อนช่วย' : `${flash ? flash + ' · ' : ''}รอเพื่อน... (${left} วิ)`;
+  $('party').replaceChildren(...battle.heroes.map(h => el('div', {},
+    el('span', { textContent: (h.ready ? '✔ ' : '') + h.name }),
+    el('span', { textContent: `HP ${shown.h[h.id] ?? h.hp}/${h.max}  MP ${h.mp}` }))));
+
+  const cmd = (c, extra = {}) => { send({ t: 'cmd', c, target, ...extra }); flash = ''; menu = 'main'; renderBattle(); };
+  let buttons;
+  if (menu === 'skill') buttons = [...(me?.skills || []).map((k, i) => btn(`${k.name} (${k.mp} MP)`, () => cmd('skill', { skill: i }), { disabled: !canAct || me.mp < k.mp })),
+    btn('↩ กลับ', () => { menu = 'main'; renderBattle(); })];
+  else if (menu === 'item') buttons = [...(me?.inv || []).map((it, i) => ['heal', 'mana', 'revive'].includes(it.kind) ? btn(`${it.name} ×${it.n}`, () => cmd('item', { item: i }), { disabled: !canAct }) : null).filter(Boolean),
+    btn('↩ กลับ', () => { menu = 'main'; renderBattle(); })];
+  else buttons = [
+    btn('⚔️ โจมตี', () => cmd('attack'), { disabled: !canAct }),
+    btn('✨ ทักษะ', () => { menu = 'skill'; renderBattle(); }, { disabled: !canAct }),
+    btn('🎒 ไอเท็ม', () => { menu = 'item'; renderBattle(); }, { disabled: !canAct }),
+    btn('🛡️ ป้องกัน', () => cmd('defend'), { disabled: !canAct }),
+    btn('🏃 หนี', () => cmd('run'), { disabled: !canAct })];
+  // สร้างปุ่มใหม่เฉพาะเมื่อเปลี่ยน กันกดแล้วปุ่มหายกลางคัน
+  const sig = menu + buttons.map(b => b.textContent + b.disabled).join() + battle.turn + target;
+  if ($('cmds').dataset.sig !== sig) { $('cmds').dataset.sig = sig; $('cmds').replaceChildren(...buttons); }
+}
+setInterval(() => { if (battle && !evTimer) renderBattle(); }, 1000);
+function showQuiz(m) {
+  const box = $('quiz').firstChild;
+  box.replaceChildren(el('b', { textContent: '❓ ' + m.q }),
+    ...m.choices.map((text, i) => btn(text, () => { send({ t: 'answer', i }); $('quiz').classList.add('hide'); })));
+  $('quiz').classList.remove('hide');
+}
+
+/* ---------- ฝั่งครู ---------- */
+let tool = '.', painting = false, saveTimer = null;
+const TOOLS = [['.', 'หญ้า'], [',', 'ทางเดิน'], ['T', 'ต้นไม้'], ['~', 'น้ำ'], ['#', 'กำแพง'], ['+', 'จุดฟื้นพลัง'], ['spawn', '🚩 จุดเกิด'], ['mon', '👾 วางมอนสเตอร์'], ['chest', '🎁 วางหีบ'], ['erase', '🧽 ลบของ']];
+// บันทึกลงเครื่องครูทันที และส่งเข้าห้องอัตโนมัติ
+function changed() {
+  store.set('sq-world', world);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => send({ t: 'save', world, quiet: true }), 800);
+}
+$('save').onclick = () => { clearTimeout(saveTimer); store.set('sq-world', world); send({ t: 'save', world }); };
+$('export').onclick = () => {
+  const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(world)], { type: 'application/json' })), download: 'school-quest-world.json' });
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  try {
+    const w = JSON.parse(await e.target.files[0].text());
+    if (!['tiles', 'items', 'monsterTypes', 'monsters', 'chests'].every(k => Array.isArray(w[k]))) throw 0;
+    world = w; changed(); renderEditor();
+  } catch { alert('ไฟล์โลกไม่ถูกต้อง'); }
+  e.target.value = '';
+};
+for (const b of $('tabs').children) b.onclick = () => {
+  for (const o of $('tabs').children) o.classList.toggle('on', o === b);
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('hide', t.id !== b.dataset.tab);
+  renderEditor();
+};
+function renderEditor() {
+  $('tools').replaceChildren(...TOOLS.map(([k, n]) => btn(n, () => { tool = k; renderEditor(); }, { className: tool === k ? 'on' : '' })));
+  const fill = (sel, arr) => { const v = sel.value; sel.replaceChildren(...arr.map(a => opt(a.id, a.name))); if (arr.some(a => a.id === v)) sel.value = v; };
+  fill($('pmon'), world.monsterTypes); fill($('pitem'), world.items);
+  renderMonsters(); renderItems();
+}
+function drawEditor() {
+  const c = $('emap').getContext('2d'), T = 32;
+  world.tiles.forEach((row, y) => [...row].forEach((t, x) => drawTile(c, t, x * T, y * T, T)));
+  c.font = '11px sans-serif';
+  label(c, '🚩', world.spawn.x * T + 16, world.spawn.y * T + 22);
+  for (const ch of world.chests) drawChest(c, ch.x * T + 16, ch.y * T + 16);
+  for (const m of world.monsters) {
+    const t = world.monsterTypes.find(t => t.id === m.type);
+    if (!t) continue;
+    drawMonster(c, t.shape, t.color, m.x * T + 16, m.y * T + 16, .9);
+    if (m.count > 1) label(c, '×' + m.count, m.x * T + 26, m.y * T + 30);
+  }
+  for (const p of state.players) { drawHero(c, p.cls, p.x * T + 16, p.y * T + 16, .9); label(c, p.name, p.x * T + 16, p.y * T, '#ffd34d'); }
+}
+function paint(e) {
+  const r = $('emap').getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * 24), y = Math.floor((e.clientY - r.top) / r.height * 18);
+  if (x < 0 || y < 0 || x > 23 || y > 17) return;
+  const here = o => o.x === x && o.y === y;
+  const clear = () => { world.monsters = world.monsters.filter(m => !here(m)); world.chests = world.chests.filter(m => !here(m)); };
+  const setTile = t => { const row = world.tiles[y]; world.tiles[y] = row.slice(0, x) + t + row.slice(x + 1); };
+  const open = () => { if ('T~#'.includes(world.tiles[y][x])) setTile('.'); };
+  if (tool === 'spawn') { open(); world.spawn = { x, y }; }
+  else if (tool === 'erase') clear();
+  else if (tool === 'mon') { if (!$('pmon').value) return; clear(); open(); world.monsters.push({ id: uid(), type: $('pmon').value, count: +$('pcount').value, x, y }); }
+  else if (tool === 'chest') { if (!$('pitem').value) return; clear(); open(); world.chests.push({ id: uid(), item: $('pitem').value, x, y }); }
+  else { setTile(tool); if ('T~#'.includes(tool)) clear(); }
+  changed();
+}
+$('emap').onpointerdown = e => { painting = true; paint(e); };
+$('emap').onpointermove = e => { if (painting && tool.length === 1) paint(e); };
+addEventListener('pointerup', () => painting = false);
+
+function field(obj, key, text, props = {}) {
+  const e = el('input', { value: obj[key], ...props });
+  e.oninput = () => { obj[key] = props.type === 'number' ? +e.value : e.value; changed(); };
+  return el('label', {}, text, e);
+}
+function select(obj, key, text, options, after) {
+  const e = el('select', {}, ...options.map(([v, n]) => opt(v, n)));
+  e.value = obj[key];
+  e.onchange = () => { obj[key] = e.value; changed(); after?.(); };
+  return el('label', {}, text, e);
+}
+let openMon = null;
+function renderMonsters() {
+  const num = (m, k, n) => field(m, k, n, { type: 'number' });
+  const nodes = [btn('➕ สร้างมอนสเตอร์ใหม่', () => {
+    const m = { id: uid(), name: 'มอนสเตอร์ใหม่', shape: 'ghost', color: '#cc66cc', subject: 'thai', hp: 40, atk: 11, def: 3, spd: 8, exp: 20, drop: '', dropRate: 30, questions: [] };
+    world.monsterTypes.push(m); openMon = m.id; changed(); renderEditor();
+  })];
+  for (const m of world.monsterTypes) {
+    const pic = el('canvas', { width: 48, height: 48 });
+    pic.style.width = '48px';
+    const redraw = () => { const c = pic.getContext('2d'); c.clearRect(0, 0, 48, 48); drawMonster(c, m.shape, m.color, 24, 24, 1.2); };
+    redraw();
+    const head = el('div', { className: 'row' }, pic, el('b', { textContent: m.name }),
+      el('span', { className: 'dim', textContent: `${CLASSES[m.subject]?.subject} · คำถาม ${m.questions.length} ข้อ` }),
+      btn(openMon === m.id ? 'ปิด' : 'แก้ไข', () => { openMon = openMon === m.id ? null : m.id; renderMonsters(); }),
+      btn('ลบ', () => {
+        if (!confirm('ลบ ' + m.name + ' และตัวที่วางบนแผนที่?')) return;
+        world.monsterTypes = world.monsterTypes.filter(x => x !== m);
+        world.monsters = world.monsters.filter(x => x.type !== m.id); changed(); renderEditor();
+      }));
+    const card = el('div', { className: 'card col' }, head);
+    if (openMon === m.id) {
+      const color = field(m, 'color', 'สี', { type: 'color' });
+      color.addEventListener('input', redraw);
+      card.append(el('div', { className: 'grid' },
+        field(m, 'name', 'ชื่อ', { maxLength: 24 }),
+        select(m, 'shape', 'รูปร่าง', SHAPES.map(s => [s, s]), redraw), color,
+        select(m, 'subject', 'กลุ่มสาระ', Object.entries(CLASSES).map(([k, c]) => [k, c.subject])),
+        num(m, 'hp', 'HP'), num(m, 'atk', 'โจมตี'), num(m, 'def', 'ป้องกัน'), num(m, 'spd', 'ความเร็ว'), num(m, 'exp', 'EXP ต่อตัว'),
+        select(m, 'drop', 'ไอเท็มที่ดรอป', [['', 'ไม่มี'], ...world.items.map(i => [i.id, i.name])]),
+        num(m, 'dropRate', 'โอกาสดรอป %')));
+      card.append(el('b', { textContent: 'คำถาม (ตอบถูกพลัง ×1.5 ตอบผิด ×0.5)' }));
+      m.questions.forEach((q, qi) => {
+        const box = el('div', { className: 'card col' }, field(q, 'q', `ข้อ ${qi + 1}`, { maxLength: 200, placeholder: 'พิมพ์คำถาม' }));
+        for (let i = 0; i < 4; i++) {
+          const radio = el('input', { type: 'radio', name: 'a' + m.id + qi, checked: q.a === i, onchange: () => { q.a = i; changed(); } });
+          const text = el('input', { value: q.choices[i] || '', maxLength: 80, placeholder: 'ตัวเลือกที่ ' + (i + 1), style: 'flex:1' });
+          text.oninput = () => { q.choices[i] = text.value; changed(); };
+          box.append(el('div', { className: 'row' }, radio, text));
+        }
+        box.append(btn('ลบข้อนี้', () => { m.questions.splice(qi, 1); changed(); renderMonsters(); }));
+        card.append(box);
+      });
+      card.append(el('div', { className: 'dim', textContent: 'กดวงกลมหน้าคำตอบที่ถูก · ต้องมีตัวเลือกอย่างน้อย 2 ข้อ' }),
+        btn('➕ เพิ่มคำถาม', () => { m.questions.push({ q: '', choices: ['', '', '', ''], a: 0 }); changed(); renderMonsters(); }));
+    }
+    nodes.push(card);
+  }
+  $('tmon').replaceChildren(...nodes);
+}
+function renderItems() {
+  $('titem').replaceChildren(btn('➕ สร้างไอเท็มใหม่', () => {
+    world.items.push({ id: uid(), name: 'ไอเท็มใหม่', kind: 'heal', power: 30 }); changed(); renderEditor();
+  }), ...world.items.map(it => el('div', { className: 'card grid' },
+    field(it, 'name', 'ชื่อ', { maxLength: 24 }),
+    select(it, 'kind', 'ประเภท', Object.entries(KIND)),
+    field(it, 'power', 'ค่าพลัง', { type: 'number' }),
+    btn('ลบ', () => {
+      world.items = world.items.filter(x => x !== it);
+      world.chests = world.chests.filter(c => c.item !== it.id);
+      world.monsterTypes.forEach(m => { if (m.drop === it.id) m.drop = ''; });
+      changed(); renderEditor();
+    }))));
+}
+function renderReport(students) {
+  const head = ['ชื่อ', 'อาชีพ', 'Lv', 'ตอบถูก/ทั้งหมด', 'สถานะ'];
+  const rows = students.map(s => [s.name, CLASSES[s.cls].job, s.level, `${s.correct}/${s.asked}`, !s.online ? 'ออกแล้ว' : s.battle ? 'กำลังสู้' : 'ออนไลน์']);
+  const link = location.origin + '/?room=' + $('roomcode').textContent;
+  $('tstu').replaceChildren(
+    el('div', { textContent: 'ลิงก์ให้นักเรียน: ' + link }),
+    el('table', {}, ...[head, ...rows].map((r, i) => el('tr', {}, ...r.map(v => el(i ? 'td' : 'th', { textContent: v }))))),
+    btn('ดาวน์โหลดคะแนน (CSV)', () => {
+      // นำหน้าด้วย ' ถ้าขึ้นต้นด้วยอักขระที่โปรแกรมตารางจะตีเป็นสูตร
+      const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+      const csv = '\ufeff' + [head, ...rows].map(r => r.map(cell).join(',')).join('\n');
+      const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'scores.csv' });
+      a.click(); URL.revokeObjectURL(a.href);
+    }));
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (role === 'student' && world) battle ? drawBattle() : drawPlay();
+  if (role === 'teacher' && world && !$('tmap').classList.contains('hide')) drawEditor();
+}
+frame();
+connect();
 </script>
 </body>
 </html>
