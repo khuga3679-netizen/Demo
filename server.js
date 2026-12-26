@@ -41,8 +41,20 @@ const uid = () => crypto.randomBytes(5).toString('hex');
 const safeId = v => /^[\w-]{1,20}$/.test(v) ? v : uid();
 const rand = n => Math.floor(Math.random() * n);
 
+const IMG = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/, MAX_IMG = 60000;
+const SKINS = ['.', ',', 'T', '~', '#', '+', 'chest'];
 function cleanWorld(raw) {
   raw = raw && typeof raw === 'object' ? raw : {};
+  const assets = list(raw.assets, 40)
+    .filter(a => typeof a.data === 'string' && a.data.length <= MAX_IMG && IMG.test(a.data))
+    .map(a => ({ id: safeId(a.id), name: str(a.name, 24, 'รูป'), block: !!a.block, data: a.data }));
+  const assetIds = new Set(assets.map(a => a.id));
+  const skins = {};
+  for (const k of SKINS) if (assetIds.has(raw.skins?.[k])) skins[k] = raw.skins[k];
+  const games = list(raw.games, 10).map(g => ({
+    id: safeId(g.id), name: str(g.name, 24, 'เกม'), code: String(g.code ?? '').slice(0, 8000)
+  }));
+  const gameIds = new Set(games.map(g => g.id));
   const rows = Array.isArray(raw.tiles) ? raw.tiles : [];
   const tiles = Array.from({ length: MAP_H }, (_, y) => Array.from({ length: MAP_W }, (_, x) => {
     const c = String(rows[y] || '')[x];
@@ -58,6 +70,7 @@ function cleanWorld(raw) {
     id: safeId(m.id), name: str(m.name, 24, 'มอนสเตอร์'),
     shape: SHAPES.includes(m.shape) ? m.shape : 'slime',
     color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#66cc66',
+    img: assetIds.has(m.img) ? m.img : '',
     subject: CLASSES.hasOwnProperty(m.subject) ? m.subject : 'thai',
     hp: int(m.hp, 1, 9999, 40), atk: int(m.atk, 1, 999, 10), def: int(m.def, 0, 999, 3),
     spd: int(m.spd, 1, 99, 8), exp: int(m.exp, 0, 9999, 20),
@@ -71,13 +84,41 @@ function cleanWorld(raw) {
   }));
   const typeIds = new Set(monsterTypes.map(m => m.id));
   return {
-    tiles, spawn: pos(raw.spawn), items, monsterTypes,
+    tiles, spawn: pos(raw.spawn), items, monsterTypes, assets, skins, games,
+    decor: list(raw.decor, 150).filter(d => assetIds.has(d.asset)).map(d => ({ id: safeId(d.id), asset: d.asset, ...pos(d) })),
+    stations: list(raw.stations, 20).filter(t => gameIds.has(t.game)).map(t => ({ id: safeId(t.id), game: t.game, ...pos(t) })),
     monsters: list(raw.monsters, 80).filter(m => typeIds.has(m.type))
       .map(m => ({ id: safeId(m.id), type: m.type, count: int(m.count, 1, 4, 1), ...pos(m) })),
     chests: list(raw.chests, 60).filter(c => itemIds.has(c.item))
       .map(c => ({ id: safeId(c.id), item: c.item, ...pos(c) }))
   };
 }
+
+const SAMPLE_GAME = `# เกมรับดาว: กด ◀ ▶ (หรือลูกศร) ขยับตะกร้า
+import random
+
+x, star_x, star_y = 240, 100, 0
+score, time_left = 0, 30
+
+def update(dt, keys):
+    global x, star_x, star_y, score, time_left
+    if 'left' in keys: x -= 300 * dt
+    if 'right' in keys: x += 300 * dt
+    x = max(30, min(WIDTH - 30, x))
+    star_y += 160 * dt
+    if star_y > 320:
+        if abs(star_x - x) < 45: score += 1
+        star_x, star_y = random.randint(20, WIDTH - 20), 0
+    time_left -= dt
+    if time_left <= 0:
+        finish(score)
+
+def draw(screen):
+    screen.clear('#102040')
+    screen.circle(star_x, star_y, 12, 'gold')
+    screen.rect(x - 35, 320, 70, 20, 'orange')
+    screen.text(f'คะแนน {score}   เวลา {int(time_left)}', 240, 30)
+`;
 
 function sampleWorld() {
   const g = Array.from({ length: MAP_H }, (_, y) => Array.from({ length: MAP_W }, (_, x) =>
@@ -89,6 +130,8 @@ function sampleWorld() {
   g[11][13] = '+';
   const q = (question, choices, a) => ({ q: question, choices, a });
   return cleanWorld({
+    games: [{ id: 'stars', name: 'รับดาว', code: SAMPLE_GAME }],
+    stations: [{ id: 'st1', game: 'stars', x: 13, y: 8 }],
     tiles: g.map(r => r.join('')), spawn: { x: 11, y: 9 },
     items: [
       { id: 'potion', name: 'ยาฟื้นพลัง', kind: 'heal', power: 40 },
@@ -117,6 +160,13 @@ function sampleWorld() {
 const rooms = new Map();
 const send = (ws, o) => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 const online = r => [...r.students.values()].filter(s => s.ws);
+function sendAssets(ws, world) {
+  ws.sent ||= new Set();
+  const list = world.assets.filter(a => !ws.sent.has(a.id));
+  if (!list.length) return;
+  list.forEach(a => ws.sent.add(a.id));
+  send(ws, { t: 'assets', list: list.map(a => ({ id: a.id, data: a.data })) });
+}
 const toRoom = (r, o) => { for (const s of online(r)) send(s.ws, o); send(r.teacher, o); };
 const log = (r, text) => toRoom(r, { t: 'chat', text });
 
@@ -125,7 +175,8 @@ function newCode() {
   let c; do { c = Array.from({ length: 5 }, () => A[rand(A.length)]).join(''); } while (rooms.has(c));
   return c;
 }
-const walkable = (w, x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && !BLOCK.has(w.tiles[y][x]);
+const walkable = (w, x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H && !BLOCK.has(w.tiles[y][x])
+  && !w.decor.some(d => d.x === x && d.y === y && w.assets.find(a => a.id === d.asset)?.block);
 
 function setWorld(r, world) {
   r.world = world;
@@ -140,6 +191,8 @@ function setWorld(r, world) {
 // นักเรียนไม่ได้รับคำถาม/เฉลย
 const publicWorld = w => ({
   tiles: w.tiles, spawn: w.spawn, items: w.items, chests: w.chests,
+  skins: w.skins, decor: w.decor, games: w.games, stations: w.stations,
+  assets: w.assets.map(({ data, ...a }) => a),
   monsterTypes: w.monsterTypes.map(({ questions, ...m }) => m)
 });
 
@@ -193,7 +246,7 @@ function joinBattle(b, s) {
 function battleView(b) {
   return {
     t: 'battle', phase: b.phase, turn: b.turn, seconds: Math.max(0, Math.round((b.deadline - Date.now()) / 1000)),
-    shape: b.type.shape, color: b.type.color, subject: b.type.subject,
+    shape: b.type.shape, color: b.type.color, img: b.type.img, subject: b.type.subject,
     enemies: b.enemies.map(e => ({ name: e.name, hp: e.hp, max: e.max })),
     heroes: b.heroes.map(h => ({ id: h.id, name: h.name, cls: h.cls, hp: h.hp, max: stats(h).maxHp, mp: h.mp, ready: !!h.cmd }))
   };
@@ -414,7 +467,8 @@ function move(r, s, m) {
 function report(r) {
   send(r.teacher, { t: 'report', students: [...r.students.values()].map(s => ({
     id: s.id, name: s.name, cls: s.cls, level: s.level, correct: s.correct, asked: s.asked,
-    online: !!s.ws, battle: !!s.battle
+    online: !!s.ws, battle: !!s.battle,
+    games: r.world.games.filter(g => g.id in s.scores).map(g => `${g.name}: ${s.scores[g.id]}`).join(', ')
   })) });
 }
 
@@ -423,7 +477,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
 });
-const wss = new WebSocketServer({ server, maxPayload: 512 * 1024, perMessageDeflate: false });
+const wss = new WebSocketServer({ server, maxPayload: 4 * 1024 * 1024, perMessageDeflate: false });
 const DATA = { classes: CLASSES, shapes: SHAPES };
 
 wss.on('connection', ws => {
@@ -465,7 +519,7 @@ wss.on('connection', ws => {
         if (r.students.size >= 60) return send(ws, { t: 'error', text: 'ห้องเต็ม (60 คน)' });
         s = { id: r.nextId++, name, token: uid() + uid(), cls: CLASSES.hasOwnProperty(msg.cls) ? msg.cls : 'thai',
           level: 1, xp: 0, inv: [], weapon: null, armor: null, opened: new Set(), correct: 0, asked: 0,
-          battle: null, epoch: 0, nextMove: 0, nextChat: 0, safeUntil: 0, ...r.world.spawn };
+          battle: null, scores: {}, epoch: 0, nextMove: 0, nextChat: 0, safeUntil: 0, ...r.world.spawn };
         fullHeal(s);
         const potion = r.world.items.find(i => i.kind === 'heal');
         if (potion) { give(s, potion); give(s, potion); }
@@ -473,6 +527,7 @@ wss.on('connection', ws => {
       }
       if (s.ws) s.ws.close();
       room = r; me = s; s.ws = ws; r.used = Date.now(); r.last = '';
+      sendAssets(ws, r.world);
       send(ws, { t: 'joined', id: s.id, token: s.token, code: r.code, world: publicWorld(r.world), x: s.x, y: s.y, e: s.epoch });
       sendMe(s);
       if (s.battle) send(ws, battleView(s.battle));
@@ -488,14 +543,24 @@ wss.on('connection', ws => {
     }
     if (isTeacher) {
       if (msg.t === 'save') {
+        // ครูส่งข้อมูลรูปเฉพาะรูปใหม่ รูปเดิมเติมจากที่ server มีอยู่
+        const known = new Map(room.world.assets.map(a => [a.id, a.data]));
+        for (const a of list(msg.world?.assets, 40)) a.data ||= known.get(a.id);
         setWorld(room, cleanWorld(msg.world));
-        for (const s of online(room)) { send(s.ws, { t: 'world', world: publicWorld(room.world) }); sendMe(s); }
+        for (const s of online(room)) { sendAssets(s.ws, room.world); send(s.ws, { t: 'world', world: publicWorld(room.world) }); sendMe(s); }
         return send(ws, { t: 'saved', quiet: !!msg.quiet });
       }
       return;
     }
     if (me.ws !== ws) return;
     if (msg.t === 'move') move(room, me, msg);
+    if (msg.t === 'score') {
+      // รับคะแนนเฉพาะตอนยืนอยู่ที่ตู้ของเกมนั้น
+      if (!room.world.stations.some(t => t.game === msg.game && t.x === me.x && t.y === me.y)) return;
+      const n = int(msg.score, 0, 1e6, 0);
+      me.scores[msg.game] = Math.max(n, me.scores[msg.game] || 0);
+      return report(room);
+    }
     if (msg.t === 'cmd') command(me, msg);
     if (msg.t === 'answer') answer(me, msg.i);
     if (msg.t === 'use' && !me.battle) {
