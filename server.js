@@ -134,7 +134,8 @@ function setWorld(r, world) {
     const o = old.get(m.id);
     return { ...m, respawn: o ? o.respawn : 0, battle: o ? o.battle : null };
   });
-  for (const s of r.students.values()) if (!walkable(world, s.x, s.y)) Object.assign(s, world.spawn);
+  for (const s of r.students.values()) if (!walkable(world, s.x, s.y)) { Object.assign(s, world.spawn); correct(s); }
+  r.last = '';
 }
 // นักเรียนไม่ได้รับคำถาม/เฉลย
 const publicWorld = w => ({
@@ -368,21 +369,26 @@ function endBattle(b, won, lost) {
   const mon = b.r.monsters.find(m => m.id === b.mon.id);
   if (mon) { mon.battle = null; if (won) mon.respawn = Date.now() + 30000; }
   for (const h of [...b.heroes]) {
-    if (lost) { fullHeal(h); Object.assign(h, b.r.world.spawn); }
+    if (lost) { fullHeal(h); Object.assign(h, b.r.world.spawn); correct(h); }
     else if (h.hp <= 0) h.hp = 1;
     leaveBattle(h);
   }
   report(b.r);
 }
 
-/* ---------- การเดินบนแผนที่ ---------- */
-function move(r, s, d) {
-  const now = Date.now();
-  const step = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[d];
-  if (!step || s.battle || now < s.nextMove) return;
-  s.nextMove = now + 130;
-  const x = s.x + step[0], y = s.y + step[1];
-  if (!walkable(r.world, x, y)) return;
+/* ---------- การเดินบนแผนที่ (8 ทิศ) ---------- */
+// client ขยับล่วงหน้าบนจอแล้วส่งช่องปลายทางมา server ตรวจว่าเดินได้จริง ถ้าไม่ได้ก็ดึงกลับ
+const STEP_MS = 130;
+const correct = s => send(s.ws, { t: 'pos', x: s.x, y: s.y, e: ++s.epoch });
+function move(r, s, m) {
+  if (m.e !== s.epoch) return;   // คำสั่งเก่าก่อนถูกดึงกลับ
+  const now = Date.now(), x = m.x, y = m.y, dx = x - s.x, dy = y - s.y;
+  const ok = !s.battle && Number.isInteger(x) && Number.isInteger(y)
+    && Math.max(Math.abs(dx), Math.abs(dy)) === 1 && walkable(r.world, x, y)
+    && (!dx || !dy || (walkable(r.world, s.x + dx, s.y) && walkable(r.world, s.x, s.y + dy)))   // ห้ามลอดมุมกำแพง
+    && s.nextMove - now < 450;   // เผื่อแพ็กเก็ตมาเป็นกระจุก แต่เร่งความเร็วไม่ได้
+  if (!ok) return correct(s);
+  s.nextMove = Math.max(s.nextMove, now) + STEP_MS * Math.hypot(dx, dy) * 0.95;
   s.x = x; s.y = y;
   if (r.world.tiles[y][x] === '+') { fullHeal(s); sendMe(s); }
   const chest = r.world.chests.find(c => c.x === x && c.y === y && !s.opened.has(c.id));
@@ -417,7 +423,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
 });
-const wss = new WebSocketServer({ server, maxPayload: 512 * 1024 });
+const wss = new WebSocketServer({ server, maxPayload: 512 * 1024, perMessageDeflate: false });
 const DATA = { classes: CLASSES, shapes: SHAPES };
 
 wss.on('connection', ws => {
@@ -429,13 +435,13 @@ wss.on('connection', ws => {
   const becomeTeacher = r => {
     room = r; isTeacher = true;
     if (r.teacher && r.teacher !== ws) r.teacher.close();
-    r.teacher = ws; r.used = Date.now();
+    r.teacher = ws; r.used = Date.now(); r.last = '';
     send(ws, { t: 'teacher', code: r.code, key: r.key, world: r.world });
     report(r);
   };
 
   function handle(msg) {
-    if (msg.t === 'ping') return send(ws, { t: 'pong' });
+    if (msg.t === 'ping') return send(ws, { t: 'pong', at: Number(msg.at) });
     if (!room) {
       if (msg.t === 'create') {
         if (rooms.size >= 100) return send(ws, { t: 'error', text: 'ห้องเต็ม ลองใหม่ภายหลัง' });
@@ -459,15 +465,15 @@ wss.on('connection', ws => {
         if (r.students.size >= 60) return send(ws, { t: 'error', text: 'ห้องเต็ม (60 คน)' });
         s = { id: r.nextId++, name, token: uid() + uid(), cls: CLASSES.hasOwnProperty(msg.cls) ? msg.cls : 'thai',
           level: 1, xp: 0, inv: [], weapon: null, armor: null, opened: new Set(), correct: 0, asked: 0,
-          battle: null, nextMove: 0, nextChat: 0, safeUntil: 0, ...r.world.spawn };
+          battle: null, epoch: 0, nextMove: 0, nextChat: 0, safeUntil: 0, ...r.world.spawn };
         fullHeal(s);
         const potion = r.world.items.find(i => i.kind === 'heal');
         if (potion) { give(s, potion); give(s, potion); }
         r.students.set(name, s);
       }
       if (s.ws) s.ws.close();
-      room = r; me = s; s.ws = ws; r.used = Date.now();
-      send(ws, { t: 'joined', id: s.id, token: s.token, code: r.code, world: publicWorld(r.world) });
+      room = r; me = s; s.ws = ws; r.used = Date.now(); r.last = '';
+      send(ws, { t: 'joined', id: s.id, token: s.token, code: r.code, world: publicWorld(r.world), x: s.x, y: s.y, e: s.epoch });
       sendMe(s);
       if (s.battle) send(ws, battleView(s.battle));
       log(r, `➡️ ${s.name} (${CLASSES[s.cls].job}) เข้าห้อง`);
@@ -489,7 +495,7 @@ wss.on('connection', ws => {
       return;
     }
     if (me.ws !== ws) return;
-    if (msg.t === 'move') move(room, me, msg.d);
+    if (msg.t === 'move') move(room, me, msg);
     if (msg.t === 'cmd') command(me, msg);
     if (msg.t === 'answer') answer(me, msg.i);
     if (msg.t === 'use' && !me.battle) {
@@ -529,17 +535,24 @@ wss.on('connection', ws => {
   });
 });
 
-// ส่งตำแหน่งให้ทุกคนในห้อง 8 ครั้งต่อวินาที
+// ตรวจทุก 33 ms แต่ส่งเฉพาะตอนมีอะไรเปลี่ยน
 setInterval(() => {
   const now = Date.now();
   for (const r of rooms.values()) {
-    toRoom(r, {
+    const data = JSON.stringify({
       t: 'state',
       players: online(r).map(s => ({ id: s.id, name: s.name, cls: s.cls, x: s.x, y: s.y, busy: !!s.battle })),
       monsters: r.monsters.filter(m => now >= m.respawn).map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, count: m.count, busy: !!m.battle }))
     });
+    if (data === r.last) continue;
+    r.last = data;
+    // ถ้าเน็ตของใครช้าจนคิวค้าง ข้ามเฟรมนี้ ดีกว่าส่งตำแหน่งเก่าไปต่อคิว
+    for (const ws of [r.teacher, ...online(r).map(s => s.ws)]) {
+      if (!ws || ws.readyState !== 1) continue;
+      if (ws.bufferedAmount < 16384) ws.send(data); else r.last = '';
+    }
   }
-}, 125);
+}, 33);
 
 // ลบห้องที่ไม่มีคนเกิน 12 ชั่วโมง
 setInterval(() => {
