@@ -1,7 +1,9 @@
 // อ่านไฟล์ของครู แล้วให้ AI ออกข้อสอบ (ใช้ Claude หรือ Gemini ตามกุญแจที่ตั้งไว้)
 const zlib = require('zlib');
 
-const aiProvider = () => process.env.ANTHROPIC_API_KEY ? 'Claude' : process.env.GEMINI_API_KEY ? 'Gemini' : '';
+// ตัดช่องว่างและเครื่องหมายคำพูดที่มักติดมาตอนคัดลอกกุญแจ
+const keyOf = name => String(process.env[name] || '').replace(/[\s"']/g, '');
+const aiProvider = () => keyOf('ANTHROPIC_API_KEY') ? 'Claude' : keyOf('GEMINI_API_KEY') ? 'Gemini' : '';
 const userError = message => Object.assign(new Error(message), { userMessage: message });
 
 // docx/pptx/xlsx คือไฟล์ zip ที่มี XML ข้างใน อ่านเองได้ไม่ต้องลงไลบรารีเพิ่ม
@@ -69,7 +71,9 @@ async function call(url, headers, body) {
   if (res.ok) return out;
   console.error('AI API', res.status, out.error?.message);
   if (res.status === 429) throw userError('ใช้ AI เกินโควตาชั่วคราว รอ 1–2 นาทีแล้วลองใหม่');
-  if (res.status === 401 || res.status === 403) throw userError('กุญแจ AI (API key) ของ server ใช้ไม่ได้ แจ้งผู้ดูแลระบบ');
+  // ข้อความจากผู้ให้บริการช่วยหาสาเหตุ (ลบสิ่งที่หน้าตาเหมือนกุญแจออกก่อน)
+  const why = String(out.error?.message || 'ไม่มีรายละเอียด').replace(/(AQ\.|AIza|sk-)[\w.-]+/g, '***').slice(0, 250);
+  if (res.status === 401 || res.status === 403) throw userError(`กุญแจ AI (API key) ของ server ใช้ไม่ได้ (รหัส ${res.status}: ${why})`);
   throw userError(`AI ตอบกลับผิดพลาด (${res.status}) ลองใหม่ หรือแจ้งผู้ดูแลระบบ`);
 }
 
@@ -77,7 +81,7 @@ async function claude(parts, prompt) {
   const content = parts.map(p => p.kind === 'text' ? { type: 'text', text: p.text }
     : { type: p.kind === 'pdf' ? 'document' : 'image', source: { type: 'base64', media_type: p.kind === 'pdf' ? 'application/pdf' : p.mime, data: p.data } });
   const out = await call('https://api.anthropic.com/v1/messages',
-    { 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+    { 'x-api-key': keyOf('ANTHROPIC_API_KEY'), 'anthropic-version': '2023-06-01' },
     { model: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5', max_tokens: 16000, messages: [{ role: 'user', content: [...content, { type: 'text', text: prompt }] }] });
   return (out.content || []).map(c => c.text || '').join('');
 }
@@ -86,7 +90,7 @@ async function gemini(parts, prompt) {
     : { inline_data: { mime_type: p.kind === 'pdf' ? 'application/pdf' : p.mime, data: p.data } });
   const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
   const out = await call(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    { 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    { 'x-goog-api-key': keyOf('GEMINI_API_KEY') },
     { contents: [{ parts: [...content, { text: prompt }] }], generationConfig: { responseMimeType: 'application/json' } });
   return (out.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
 }
@@ -95,7 +99,7 @@ async function generateQuestions({ files, text, count, level }) {
   const parts = files.map(readFile);
   if (text) parts.push({ kind: 'text', text });
   if (!parts.length) throw userError('เลือกไฟล์ หรือพิมพ์เนื้อหาก่อน');
-  const answer = await (process.env.ANTHROPIC_API_KEY ? claude : gemini)(parts, instruction(count, level));
+  const answer = await (keyOf('ANTHROPIC_API_KEY') ? claude : gemini)(parts, instruction(count, level));
   try {
     const out = JSON.parse(answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1));
     if (Array.isArray(out)) return out.slice(0, count);
