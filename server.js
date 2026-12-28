@@ -241,13 +241,13 @@ function newCode() {
 // ข้อมูลนักเรียนที่ต้องเก็บถาวร
 const SAVED = ['id', 'name', 'token', 'cls', 'level', 'xp', 'inv', 'weapon', 'armor', 'charm', 'correct', 'asked', 'score', 'streak', 'hearts', 'x', 'y'];
 const serialize = r => ({
-  code: r.code, key: r.key, pin: r.pin, nextId: r.nextId, world: r.world, questions: r.questions, settings: r.settings,
+  code: r.code, key: r.key, pin: r.pin, nextId: r.nextId, public: r.public, title: r.title, world: r.world, questions: r.questions, settings: r.settings,
   students: [...r.students.values()].map(s => ({ ...Object.fromEntries(SAVED.map(k => [k, s[k]])), opened: [...s.opened] }))
 });
 const runtime = () => ({ ws: null, battle: null, epoch: 0, nextMove: 0, nextChat: 0, safeUntil: 0, seen: new Map() });
 function makeRoom(d) {
   const r = {
-    code: d.code, key: d.key, pin: d.pin, nextId: d.nextId || 1, teacher: null,
+    code: d.code, key: d.key, pin: d.pin, nextId: d.nextId || 1, teacher: null, public: d.public === true, title: str(d.title, 40),
     world: cleanWorld(d.world), questions: cleanQuestions(d.questions), settings: cleanSettings(d.settings),
     students: new Map((d.students || []).map(s => [s.name, { ...s, opened: new Set(s.opened), ...runtime() }])),
     live: new Map(), monDirty: true, lastPlayers: '', pinFails: [], aiCalls: [], aiBusy: false
@@ -499,9 +499,25 @@ function report(r) {
     qstats: r.questions.filter(q => q.asked).map(q => ({ id: q.id, asked: q.asked, right: q.right })) });
 }
 
+/* ---------- ชุมชน: ห้องสาธารณะทุกคนเห็น ห้องส่วนตัวเห็นเฉพาะคนที่เข้าได้ ---------- */
+const card = r => ({ code: r.code, title: r.title || 'ห้อง ' + r.code, size: `${r.world.w}×${r.world.h}`,
+  questions: r.questions.filter(q => q.ok).length, online: online(r).length });
+function community(mine) {
+  const pub = [...rooms.values()].filter(r => r.public).map(card).sort((a, b) => b.online - a.online).slice(0, 100);
+  const own = new Map();
+  for (const m of list(mine, 30)) {
+    const r = rooms.get(str(m.code, 8).toUpperCase());
+    if (!r || r.public) continue;
+    const s = r.students.get(str(m.name, 12));
+    if (m.key && same(m.key, r.key)) own.set(r.code, { ...card(r), teacher: true });
+    else if (s?.token && same(m.token || '', s.token) && !own.has(r.code)) own.set(r.code, { ...card(r), name: s.name });
+  }
+  return { t: 'community', pub, own: [...own.values()] };
+}
+
 /* ---------- คำสั่งของครู ---------- */
 const sendTeacher = (r, extra) => send(r.teacher, {
-  t: 'teacher', code: r.code, key: r.key, pin: r.pin, world: r.world, questions: r.questions, settings: r.settings, ...extra
+  t: 'teacher', code: r.code, key: r.key, pin: r.pin, world: r.world, questions: r.questions, settings: r.settings, public: r.public, title: r.title, ...extra
 });
 const sendQuestions = r => send(r.teacher, { t: 'questions', questions: r.questions });
 function broadcastWorld(r, toSpawn) {
@@ -514,6 +530,11 @@ function broadcastWorld(r, toSpawn) {
 }
 
 const teacherOps = {
+  share(r, m) {
+    r.public = m.public === true;
+    r.title = str(m.title, 40);
+    toStudents(r, { t: 'share', public: r.public });
+  },
   // ทาพื้น: cells = [x, y, ช่อง, x, y, ช่อง, ...]
   paint(r, m) {
     const c = Array.isArray(m.cells) ? m.cells.slice(0, 30000) : [], w = r.world, done = [];
@@ -690,6 +711,7 @@ wss.on('connection', ws => {
         touch(r);
         return becomeTeacher(r);
       }
+      if (msg.t === 'community') return send(ws, community(msg.mine));
       const r = rooms.get(str(msg.code, 8).toUpperCase());
       if (msg.t === 'resume') {
         if (!r || !same(msg.key || '', r.key)) return fail('ไม่พบห้องเดิม', { gone: true });
@@ -721,7 +743,7 @@ wss.on('connection', ws => {
       if (s.ws) { leaveBattle(s); s.ws.close(4000); }
       room = r; me = s; s.ws = ws;
       if (!walkable(r.world, s.x, s.y)) Object.assign(s, r.world.spawn);
-      send(ws, { t: 'joined', id: s.id, token: s.token, code: r.code, world: r.world, x: s.x, y: s.y, e: s.epoch });
+      send(ws, { t: 'joined', public: r.public, id: s.id, token: s.token, code: r.code, world: r.world, x: s.x, y: s.y, e: s.epoch });
       sendMe(r, s);
       send(ws, { t: 'monsters', monsters: visibleMonsters(r) });
       r.lastPlayers = '';
@@ -734,6 +756,7 @@ wss.on('connection', ws => {
       const who = isTeacher ? '👩‍🏫 ครู' : me.name, text = str(msg.text, 100);
       if (!text || (me && Date.now() < me.nextChat)) return;
       if (me) me.nextChat = Date.now() + 800;
+      if (!isTeacher && room.public) return send(ws, { t: 'toast', text: 'ห้องสาธารณะปิดแชตผู้เล่น เพื่อความปลอดภัย' });
       return log(room, `${who}: ${text}`);
     }
     if (isTeacher) {

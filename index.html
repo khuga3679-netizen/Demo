@@ -101,6 +101,15 @@
   <div id="pick" class="col">
     <button class="main huge" id="iamstudent">🎒 ฉันเป็นนักเรียน</button>
     <button class="huge" id="iamteacher">👩‍🏫 ฉันเป็นครู</button>
+    <button class="huge" id="gocommunity">🌍 แผนที่ชุมชน</button>
+  </div>
+
+  <div id="community" class="col hide">
+    <div id="ownbox" class="col hide"><h2>🔒 ห้องส่วนตัวของฉัน</h2><div id="ownlist" class="col"></div></div>
+    <h2>🌍 แผนที่สาธารณะ</h2>
+    <div id="publist" class="col"></div>
+    <button id="refresh">🔄 โหลดใหม่</button>
+    <button class="back">↩ กลับ</button>
   </div>
 
   <div id="studentform" class="card col hide">
@@ -363,7 +372,7 @@ const on = {
     role = 'teacher'; room = { code: m.code, key: m.key, pin: m.pin };
     saveRooms([{ code: m.code, key: m.key }, ...myRooms().filter(r => r.code !== m.code)]);
     store.del('sq-world');
-    world = m.world; questions = m.questions; settings = m.settings;
+    world = m.world; questions = m.questions; settings = m.settings; share = { public: m.public, title: m.title };
     $('roomcode').textContent = m.code;
     if (first) { show('edit'); openTab('tq'); }
     renderEditor(); rebuildMini(); if (first) fit();
@@ -376,6 +385,8 @@ const on = {
   joined(m) {
     role = 'student'; world = m.world; setPos(m); battle = null;
     joinInfo.token = m.token;
+    store.set('sq-joined', [{ code: m.code, name: joinInfo.name }, ...(store.get('sq-joined') || []).filter(j => j.code !== m.code)].slice(0, 15));
+    setChat(m.public);
     store.set('sq-token-' + m.code + '-' + joinInfo.name, m.token);
     $('battle').classList.add('hide');
     show('play');
@@ -386,6 +397,12 @@ const on = {
   me(m) { me = m; renderHud(); renderBattleInfo(); if (!$('bag').classList.contains('hide')) renderBag(); },
   players(m) { state.players = m.players; },
   board(m) { board = m; renderBoard(); },
+  community(m) {
+    $('ownbox').classList.toggle('hide', !m.own.length);
+    $('ownlist').replaceChildren(...m.own.map(roomCard));
+    $('publist').replaceChildren(...(m.pub.length ? m.pub.map(roomCard) : [el('div', { className: 'card', textContent: 'ยังไม่มีแผนที่สาธารณะ' })]));
+  },
+  share(m) { setChat(m.public); },
   monsters(m) { state.monsters = m.monsters; },
   chat(m) { addLog(m.text); if (battle && /^🏆|^หัวใจ/.test(m.text)) battle.note = m.text; },
   battle(m) { onBattle(m); },
@@ -394,6 +411,10 @@ const on = {
   feedback(m) { onFeedback(m); }
 };
 
+function setChat(isPublic) {
+  $('chat').disabled = isPublic;
+  $('chat').placeholder = isPublic ? 'ห้องสาธารณะปิดแชต' : 'พิมพ์แชทแล้วกด Enter';
+}
 function show(id) {
   for (const s of ['home', 'play', 'edit']) $(s).classList.toggle('hide', s !== id);
   $('chatbox').classList.toggle('hide', id !== 'play');
@@ -431,7 +452,7 @@ function openScreen() { $('screencode').textContent = `· ห้อง ${room.co
 /* ---------- หน้าแรก ---------- */
 let triedCode = '';
 function homeView(id) {
-  for (const s of ['pick', 'studentform', 'teacherform']) $(s).classList.toggle('hide', s !== id);
+  for (const s of ['pick', 'studentform', 'teacherform', 'community']) $(s).classList.toggle('hide', s !== id);
   if (id === 'teacherform') renderMyRooms();
 }
 function renderMyRooms() {
@@ -441,6 +462,21 @@ function renderMyRooms() {
     ...list.map(r => btn(`🚪 เข้าห้อง ${r.code}`, () => { triedCode = r.code; send({ t: 'resume', ...r }); }, { className: 'main' })));
 }
 $('iamstudent').onclick = () => homeView('studentform');
+// ห้องที่เครื่องนี้เคยเข้า (ใช้หาห้องส่วนตัว)
+const loadCommunity = () => send({ t: 'community', mine: [...myRooms(),
+  ...(store.get('sq-joined') || []).map(j => ({ ...j, token: store.get('sq-token-' + j.code + '-' + j.name) }))] });
+$('gocommunity').onclick = () => { homeView('community'); $('publist').replaceChildren('กำลังโหลด...'); loadCommunity(); };
+$('refresh').onclick = loadCommunity;
+function roomCard(r) {
+  const play = () => {
+    if (r.teacher) { const mine = myRooms().find(x => x.code === r.code); triedCode = r.code; return send({ t: 'resume', ...mine }); }
+    $('code').value = r.code; if (r.name) $('name').value = r.name;
+    homeView('studentform');
+  };
+  return el('div', { className: 'card col' }, el('h3', { textContent: r.title }),
+    el('div', { className: 'dim', textContent: `แผนที่ ${r.size} · คำถาม ${r.questions} ข้อ · กำลังเล่น ${r.online} คน` }),
+    btn(r.teacher ? '👩‍🏫 เข้าจัดการห้อง' : '▶ เข้าเล่น', play, { className: 'main' }));
+}
 $('iamteacher').onclick = () => homeView('teacherform');
 for (const b of document.querySelectorAll('.back')) b.onclick = () => homeView('pick');
 $('cls').onchange = () => {
@@ -771,6 +807,7 @@ $('delroom').onclick = () => {
 };
 
 /* ----- 1. คำถาม ----- */
+let share = { public: false, title: '' };
 let count = 10, showLimit = 30, filterSet = '';
 function renderCounts() {
   $('counts').replaceChildren(...[5, 10, 20, 30, 50].map(n => btn(`${n} ข้อ`, () => { count = n; renderCounts(); }, { className: n === count ? 'on' : '' })));
@@ -1112,7 +1149,14 @@ const choiceRow = (value, options, set) => el('div', { className: 'row' }, ...op
 function renderRules() {
   const card = (title, help, ...kids) => el('div', { className: 'card col' }, el('h3', { textContent: title }), help && el('div', { className: 'dim', textContent: help }), ...kids);
   const penalty = settings.wrong < 0 ? 'lose' : settings.wrong > 0 ? 'give' : 'none';
+  const saveShare = () => { send({ t: 'share', ...share }); toast('บันทึกแล้ว ✔'); };
   $('trule').replaceChildren(
+    card('🌍 ใครเข้าเล่นได้', share.public ? 'ทุกคนเห็นในแผนที่ชุมชน คนนอกเข้าเล่นและขึ้นกระดานคะแนนได้ แชตผู้เล่นถูกปิด อย่าใช้ชื่อหรือคำถามที่มีข้อมูลนักเรียน' : 'เฉพาะคนที่มีรหัสห้อง',
+      el('div', { className: 'row' }, ...[[false, '🔒 ส่วนตัว'], [true, '🌍 สาธารณะ']].map(([v, n]) => btn(n, () => {
+        if (v && !share.public && !confirm('เปิดให้ทุกคนเข้าเล่นห้องนี้? ถ้ามีคะแนนของนักเรียนอยู่ ควรสร้างห้องใหม่สำหรับเผยแพร่')) return;
+        share.public = v; saveShare(); renderRules();
+      }, { className: v === share.public ? 'on' : '' }))),
+      el('label', {}, 'ชื่อแผนที่', el('input', { maxLength: 40, value: share.title, placeholder: 'เช่น ผจญภัยคณิต ป.4', onchange: e => { share.title = e.target.value.trim(); saveShare(); } }))),
     card('⏱️ เวลาตอบ (วินาที)', 'หมดเวลา = ตอบผิด', number('seconds', 5, 3, 300),
       choiceRow(settings.seconds, [5, 10, 15, 30, 60].map(n => [n, `${n} วิ`]), v => settings.seconds = v)),
     card('✅ ตอบถูก ได้กี่คะแนน', '', number('correct', 5, 0, 1000),
