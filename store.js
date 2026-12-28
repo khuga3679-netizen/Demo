@@ -15,6 +15,8 @@ async function redis(...cmd) {
   if (!res.ok || out.error) throw new Error(out.error || `Upstash ${res.status}`);
   return out.result;
 }
+let broken = false;   // คำสั่งล่าสุดกับ server 002 ล้มเหลวหรือไม่
+const status = () => !cloud ? 'off' : broken ? 'error' : 'ok';
 const pack = o => zlib.gzipSync(JSON.stringify(o)).toString('base64');
 const unpack = s => JSON.parse(zlib.gunzipSync(Buffer.from(s, 'base64')));
 
@@ -54,8 +56,8 @@ function flush() {
   pending.clear();
   chain = chain.then(async () => {
     for (const [code, get] of jobs) {
-      try { await write(code, get()); }
-      catch (e) { console.error('บันทึกห้องไม่สำเร็จ:', e.message); dirty(code, get); }
+      try { await write(code, get()); broken = false; }
+      catch (e) { broken = true; console.error('บันทึกห้องไม่สำเร็จ:', e.message); dirty(code, get); }
     }
   });
   return chain;
@@ -72,4 +74,4 @@ function remove(code) {
   }).catch(e => console.error('ลบห้องไม่สำเร็จ:', e.message));
 }
 
-module.exports = { loadAll, dirty, flush, remove, kind: () => cloud ? 'cloud' : 'file' };
+module.exports = { loadAll, dirty, flush, remove, status, kind: () => cloud ? 'cloud' : 'file' };

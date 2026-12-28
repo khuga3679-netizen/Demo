@@ -239,7 +239,7 @@ function newCode() {
 }
 
 // ข้อมูลนักเรียนที่ต้องเก็บถาวร
-const SAVED = ['id', 'name', 'token', 'cls', 'level', 'xp', 'inv', 'weapon', 'armor', 'charm', 'correct', 'asked', 'score', 'streak', 'hearts', 'x', 'y'];
+const SAVED = ['id', 'name', 'token', 'cls', 'look', 'level', 'xp', 'inv', 'weapon', 'armor', 'charm', 'correct', 'asked', 'score', 'streak', 'hearts', 'x', 'y'];
 const serialize = r => ({
   code: r.code, key: r.key, pin: r.pin, nextId: r.nextId, public: r.public, title: r.title, world: r.world, questions: r.questions, settings: r.settings,
   students: [...r.students.values()].map(s => ({ ...Object.fromEntries(SAVED.map(k => [k, s[k]])), opened: [...s.opened] }))
@@ -311,6 +311,10 @@ function useItem(r, s, index) {
   touch(r);
 }
 
+// หน้าตาตัวละคร เก็บเป็นตัวเลขตัวเลือกเท่านั้น
+const LOOK = { skin: 5, hair: 5, hairColor: 6, outfit: 8, hat: 5 };
+const cleanLook = v => Object.fromEntries(Object.entries(LOOK).map(([k, n]) => [k, int(obj(v)[k], 0, n - 1, 0)]));
+
 /* ---------- ต่อสู้ = ตอบคำถามให้ทันเพื่อ "แพรี่" การโจมตี ----------
    นักเรียนแต่ละคนได้คำถามและจับเวลาของตัวเอง ไม่ต้องรอเพื่อน แต่ช่วยกันลดพลังมอนสเตอร์ตัวเดียวกัน */
 const pool = (r, type) => {
@@ -320,7 +324,7 @@ const pool = (r, type) => {
 };
 const battleView = b => ({
   t: 'battle', name: b.type.name, shape: b.type.shape, color: b.type.color, count: b.mon.count, hp: b.hp, max: b.max,
-  heroes: b.heroes.map(h => ({ id: h.id, name: h.name, cls: h.cls, hearts: h.hearts, max: maxHearts(b.r, h) }))
+  heroes: b.heroes.map(h => ({ id: h.id, name: h.name, cls: h.cls, look: h.look, hearts: h.hearts, max: maxHearts(b.r, h) }))
 });
 const showBattle = b => { const v = battleView(b); for (const h of b.heroes) send(h.ws, v); };
 
@@ -684,7 +688,7 @@ wss.on('connection', ws => {
   let room = null, me = null, isTeacher = false, count = 0;
   const limiter = setInterval(() => count = 0, 1000);
   ws.on('error', () => {});
-  send(ws, { t: 'hello', classes: CLASSES, shapes: SHAPES, ai: aiProvider(), needPass: !!PASSCODE,
+  send(ws, { t: 'hello', classes: CLASSES, shapes: SHAPES, ai: aiProvider(), needPass: !!PASSCODE, db: store.status(),
     // Render ลบไฟล์ในเครื่องทุกครั้งที่อัปเดต ถ้าไม่มีดิสก์ถาวรหรือคลาวด์ ต้องเตือนครู
     risky: !!process.env.RENDER && !process.env.DATA_DIR && store.kind() === 'file' });
 
@@ -699,7 +703,7 @@ wss.on('connection', ws => {
   const fail = (text, extra) => send(ws, { t: 'error', text, ...extra });
 
   function handle(msg) {
-    if (msg.t === 'ping') return send(ws, { t: 'pong', at: Number(msg.at) });
+    if (msg.t === 'ping') return send(ws, { t: 'pong', at: Number(msg.at), db: store.status() });
     if (!room) {
       if (msg.t === 'create') {
         if (PASSCODE && !same(msg.passcode || '', PASSCODE)) return fail('รหัสผ่านสำหรับสร้างห้องไม่ถูกต้อง');
@@ -740,6 +744,7 @@ wss.on('connection', ws => {
         r.students.set(name, s);
       }
       s.token ||= crypto.randomBytes(12).toString('hex');
+      if (msg.look || !s.look) s.look = cleanLook(msg.look);
       if (s.ws) { leaveBattle(s); s.ws.close(4000); }
       room = r; me = s; s.ws = ws;
       if (!walkable(r.world, s.x, s.y)) Object.assign(s, r.world.spawn);
@@ -778,6 +783,7 @@ wss.on('connection', ws => {
     }
     if (me.ws !== ws || room.students.get(me.name) !== me) return;
     if (msg.t === 'move') move(room, me, msg);
+    if (msg.t === 'look') { me.look = cleanLook(msg.look); room.lastPlayers = ''; touch(room); }
     if (msg.t === 'answer' && me.turn && msg.seq === me.turn.seq) judge(me, msg.i);
     if (msg.t === 'flee') flee(me);
     if (msg.t === 'use') useItem(room, me, msg.item);
@@ -812,7 +818,7 @@ setInterval(() => {
   for (const r of rooms.values()) {
     const targets = [r.teacher, ...online(r).map(s => s.ws)].filter(Boolean);
     if (!targets.length) continue;
-    const players = JSON.stringify({ t: 'players', players: online(r).map(s => ({ id: s.id, name: s.name, cls: s.cls, x: s.x, y: s.y, busy: !!s.battle })) });
+    const players = JSON.stringify({ t: 'players', players: online(r).map(s => ({ id: s.id, name: s.name, cls: s.cls, look: s.look, x: s.x, y: s.y, busy: !!s.battle })) });
     if (players !== r.lastPlayers) {
       r.lastPlayers = players;
       for (const ws of targets) if (!fast(ws, players)) r.lastPlayers = '';

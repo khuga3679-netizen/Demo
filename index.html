@@ -81,6 +81,15 @@
   @media (max-width:560px) { #answers { grid-template-columns:1fr; } #answers button { min-height:60px; } #tabs button { font-size:15px; } }
   @media (prefers-reduced-motion:reduce) { * { animation:none !important; } }
 
+  .huge small { display:block; font-size:17px; font-weight:400; }
+  .db { font-size:15px; font-weight:600; }
+  .jobs { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .jobs button { padding:8px; }
+  .creator { display:flex; flex-direction:column; gap:10px; align-items:center; }
+  .part { width:100%; }
+  .avatar { background:#2d5c33; border-radius:16px; }
+  #join { position:sticky; bottom:8px; box-shadow:0 4px 14px #0005; }
+  button.swatch { width:52px; height:52px; padding:0; border-radius:50%; }
+  button.swatch.on { border:6px solid #ffd84d; outline:2px solid #1d2233; }
   .goal { position:relative; height:34px; background:#8884; border-radius:17px; overflow:hidden; margin:6px 0; flex:none; }
   .goal i { position:absolute; inset:0 auto 0 0; background:#e0a100; }
   .goal span { position:relative; display:block; text-align:center; font-weight:800; line-height:34px; font-size:17px; }
@@ -98,10 +107,11 @@
   <h1>⚔️ School Quest</h1>
   <div id="status" class="dim" role="status" style="text-align:center">กำลังเชื่อมต่อ... (ครั้งแรกอาจรอประมาณ 1 นาที)</div>
 
+  <div class="db" style="text-align:center"></div>
   <div id="pick" class="col">
-    <button class="main huge" id="iamstudent">🎒 ฉันเป็นนักเรียน</button>
-    <button class="huge" id="iamteacher">👩‍🏫 ฉันเป็นครู</button>
-    <button class="huge" id="gocommunity">🌍 แผนที่ชุมชน</button>
+    <button class="main huge" id="iamstudent">🎒 ฉันเป็นนักเรียน<small>ใส่รหัสห้องแล้วเล่นเลย</small></button>
+    <button class="huge" id="iamteacher">👩‍🏫 ฉันเป็นครู<small>สร้างห้อง ใส่คำถาม</small></button>
+    <button class="huge" id="gocommunity">🌍 แผนที่ชุมชน<small>เล่นแผนที่ของคนอื่น</small></button>
   </div>
 
   <div id="community" class="col hide">
@@ -115,8 +125,9 @@
   <div id="studentform" class="card col hide">
     <label><span><span class="step">1</span>รหัสห้อง (ครูบอก)</span><input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" style="text-transform:uppercase;font-size:28px;letter-spacing:4px"></label>
     <label><span><span class="step">2</span>ชื่อของหนู</span><input id="name" maxlength="12" autocomplete="off"></label>
-    <label><span><span class="step">3</span>เลือกตัวละคร</span><select id="cls"></select></label>
+    <div class="col"><b><span class="step">3</span>เลือกอาชีพ</b><select id="cls" class="hide"></select><div id="jobs" class="jobs"></div></div>
     <div id="clsinfo" class="dim"></div>
+    <div class="col"><b><span class="step">4</span>สร้างตัวละครของหนู</b><div id="creator" class="creator"></div></div>
     <button id="join" class="main">▶ เข้าเล่น</button>
     <button class="back">↩ กลับ</button>
   </div>
@@ -148,6 +159,8 @@
       <button id="leave">🚪 ออก (ห้องไม่หาย)</button>
     </div>
   </div>
+  <div class="db"></div>
+  <div id="guide" class="card row" role="status"></div>
   <nav id="tabs">
     <button data-tab="tq" class="on">1. 📝<br>คำถาม</button>
     <button data-tab="tmap">2. 🗺️<br>แผนที่</button>
@@ -236,8 +249,9 @@
   <div id="goalbar" class="goal hide"><i></i><span></span></div>
   <canvas id="map" width="480" height="360"></canvas>
   <div id="joy"><div id="knob"></div></div>
-  <div class="row" style="justify-content:center"><button id="bagbtn">🎒 กระเป๋า</button><button id="rankbtn">🏆 อันดับ</button><button id="quit">🚪 ออกจากห้อง</button></div>
+  <div class="row" style="justify-content:center"><button id="lookbtn">🎨 แต่งตัว</button><button id="bagbtn">🎒 กระเป๋า</button><button id="rankbtn">🏆 อันดับ</button><button id="quit">🚪 ออกจากห้อง</button></div>
   <p class="dim" style="text-align:center">ลากวงกลมเพื่อเดิน (หรือปุ่มลูกศร) · เดินชนมอนสเตอร์เพื่อสู้ · ช่อง ✚ เติมหัวใจ</p>
+  <div id="wardrobe" class="card hide creator"></div>
   <div id="bag" class="card hide col"></div>
   <div id="rank" class="card hide col"></div>
 </section>
@@ -344,11 +358,22 @@ function goHome() {
 let ping = 0;
 setInterval(() => send({ t: 'ping', at: performance.now() }), 3000);
 
+const DB = { ok: '🟢 server 002 เชื่อมแล้ว: ห้องและนักเรียนถูกเก็บถาวร', error: '🔴 server 002 บันทึกไม่สำเร็จ กำลังลองใหม่', off: '🟠 ยังไม่ได้เชื่อม server 002' };
+function showDb(db) { for (const box of document.querySelectorAll('.db')) box.textContent = DB[db] || ''; }
+// บอกครูทีละขั้นว่าต้องทำอะไรต่อ
+function renderGuide() {
+  const ready = questions.filter(q => q.ok).length, waiting = questions.length - ready;
+  const [text, label, act] = waiting ? [`มีคำถามรอตรวจ ${waiting} ข้อ`, '📝 ไปตรวจ', () => openTab('tq')]
+    : !ready ? ['ขั้นแรก: เพิ่มคำถามก่อน', '📝 เพิ่มคำถาม', () => openTab('tq')]
+    : !students.length ? [`คำถามพร้อม ${ready} ข้อ ต่อไปส่งลิงก์ให้นักเรียน`, '📋 คัดลอกลิงก์', () => $('copylink').click()]
+    : [`พร้อมเล่น: คำถาม ${ready} ข้อ นักเรียน ${students.length} คน`, '🏆 เปิดกระดานคะแนน', openScreen];
+  $('guide').replaceChildren(el('b', { className: 'grow', textContent: '👉 ' + text }), btn(label, act, { className: 'main' }));
+}
 const on = {
-  pong(m) { ping = Math.round(performance.now() - m.at); },
+  pong(m) { ping = Math.round(performance.now() - m.at); showDb(m.db); },
   pos(m) { setPos(m); },
   hello(m) {
-    CLASSES = m.classes; SHAPES = m.shapes; AI = m.ai;
+    CLASSES = m.classes; SHAPES = m.shapes; AI = m.ai; showDb(m.db);
     const sel = $('cls'), keep = sel.value;
     sel.replaceChildren(...Object.entries(CLASSES).map(([k, c]) => opt(k, `${c.job} (${c.subject})`)));
     if (keep) sel.value = keep;
@@ -375,20 +400,20 @@ const on = {
     world = m.world; questions = m.questions; settings = m.settings; share = { public: m.public, title: m.title };
     $('roomcode').textContent = m.code;
     if (first) { show('edit'); openTab('tq'); }
-    renderEditor(); rebuildMini(); if (first) fit();
+    renderEditor(); rebuildMini(); renderGuide(); if (first) fit();
   },
   deleted() { saveRooms(myRooms().filter(r => r.code !== room?.code)); goHome(); toast('ลบห้องแล้ว'); },
   saved() {},
   export(m) { download(`school-quest-${room.code}.json`, JSON.stringify(m.data), 'application/json'); },
-  questions(m) { questions = m.questions; renderQuestions(); renderMonsters(); },
-  report(m) { students = m.students; qstats = m.qstats; renderStudents(); },
+  questions(m) { questions = m.questions; renderQuestions(); renderMonsters(); renderGuide(); },
+  report(m) { students = m.students; qstats = m.qstats; renderStudents(); renderGuide(); },
   joined(m) {
     role = 'student'; world = m.world; setPos(m); battle = null;
     joinInfo.token = m.token;
     store.set('sq-joined', [{ code: m.code, name: joinInfo.name }, ...(store.get('sq-joined') || []).filter(j => j.code !== m.code)].slice(0, 15));
     setChat(m.public);
     store.set('sq-token-' + m.code + '-' + joinInfo.name, m.token);
-    $('battle').classList.add('hide');
+    $('battle').classList.add('hide'); $('wardrobe').classList.add('hide');
     show('play');
   },
   world(m) { world = m.world; if (role === 'teacher') { renderEditor(); rebuildMini(); fit(); toast('เปลี่ยนแผนที่แล้ว ✔'); } },
@@ -446,6 +471,11 @@ function renderBoard() {
   $('screenlist').replaceChildren(...places());
 }
 $('rankbtn').onclick = () => { $('rank').classList.toggle('hide'); $('bag').classList.add('hide'); };
+$('lookbtn').onclick = () => {
+  const box = $('wardrobe');
+  box.classList.toggle('hide'); $('bag').classList.add('hide'); $('rank').classList.add('hide');
+  if (!box.classList.contains('hide')) { renderCreator(box); box.scrollIntoView({ block: 'nearest' }); }
+};
 $('screenclose').onclick = () => $('screen').classList.add('hide');
 function openScreen() { $('screencode').textContent = `· ห้อง ${room.code}`; renderBoard(); $('screen').classList.remove('hide'); }
 
@@ -482,11 +512,16 @@ for (const b of document.querySelectorAll('.back')) b.onclick = () => homeView('
 $('cls').onchange = () => {
   const c = CLASSES[$('cls').value];
   if (c) $('clsinfo').textContent = `พลังพิเศษ: ถ้าเจอมอนสเตอร์วิชา${c.subject} จะตัดคำตอบผิดออกให้ 1 ข้อ`;
+  $('jobs').replaceChildren(...Object.entries(CLASSES).map(([k, x]) => {
+    const on = k === $('cls').value;
+    return btn(`${on ? '✔ ' : ''}${x.job} (${x.subject})`, () => { $('cls').value = k; $('cls').onchange(); }, { className: on ? 'on' : '' });
+  }));
+  renderCreator($('creator'));
 };
 $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase(), name = $('name').value.trim().slice(0, 12);
   if (!code || !name) return toast('ใส่รหัสห้องและชื่อก่อนนะ');
-  joinInfo = { t: 'join', code, name, cls: $('cls').value, token: store.get('sq-token-' + code + '-' + name) };
+  joinInfo = { t: 'join', code, name, cls: $('cls').value, look, token: store.get('sq-token-' + code + '-' + name) };
   send(joinInfo);
 };
 $('create').onclick = () => send({ t: 'create', passcode: $('passcode').value, world: store.get('sq-world') });
@@ -511,16 +546,63 @@ function drawMonster(c, shape, color, x, y, s) {
   circle(c, -4, -1, 2.6, '#fff'); circle(c, 4, -1, 2.6, '#fff'); circle(c, -3.5, -1, 1.3, '#000'); circle(c, 3.5, -1, 1.3, '#000');
   c.restore();
 }
-function drawHero(c, cls, x, y, s) {
-  const color = CLASSES[cls]?.color || '#ccc';
+const SKINS = ['#f4c9a0', '#ffe0c4', '#d9a066', '#a86b3c', '#6b4226'];
+const HAIRS = ['#2b1d14', '#7a4a21', '#e8c14a', '#c0392b', '#3b6fd6', '#e86aa6'];
+const OUTFITS = [null, '#e74c3c', '#3498db', '#2ecc71', '#9b59b6', '#f39c12', '#e86aa6', '#34495e'];
+function drawHero(c, cls, x, y, s, look) {
+  const L = look || {}, main = OUTFITS[L.outfit] || CLASSES[cls]?.color || '#ccc';
+  const skin = SKINS[L.skin] || SKINS[0], hair = HAIRS[L.hairColor] || HAIRS[0];
   c.save(); c.translate(x, y); c.scale(s, s);
   c.fillStyle = '#334'; c.fillRect(-6, 9, 4, 7); c.fillRect(2, 9, 4, 7);
-  poly(c, color, [[-8,-1],[8,-1],[10,11],[-10,11]]);
-  circle(c, 0, -7, 7.5, '#f4c9a0');
-  poly(c, color, [[-9,-9],[9,-9],[5,-16],[-5,-16]]);
+  if (L.hair === 2) { c.fillStyle = hair; c.fillRect(-9, -9, 18, 14); }   // ผมยาว
+  poly(c, main, [[-8,-1],[8,-1],[10,11],[-10,11]]);
+  circle(c, 0, -7, 7.5, skin);
+  if (L.hair === 1 || L.hair === 2 || L.hair === 4) poly(c, hair, [[-8,-7],[-6,-13],[0,-16],[6,-13],[8,-7],[4,-11],[-4,-11]]);
+  if (L.hair === 3) poly(c, hair, [[-8,-8],[-10,-17],[-4,-13],[-2,-20],[2,-14],[7,-19],[6,-12],[10,-14],[8,-8],[0,-12]]);   // ผมตั้ง
+  if (L.hair === 4) circle(c, 0, -18, 4, hair);   // ผมมวย
+  const hat = L.hat || 0;
+  if (hat === 0) poly(c, main, [[-9,-9],[9,-9],[5,-16],[-5,-16]]);
+  if (hat === 2) { poly(c, main, [[-10,-11],[10,-11],[1,-26]]); circle(c, 1, -17, 1.6, '#ffe45e'); }   // หมวกพ่อมด
+  if (hat === 3) poly(c, '#ffd34d', [[-8,-12],[-9,-21],[-4,-16],[0,-22],[4,-16],[9,-21],[8,-12]]);   // มงกุฎ
+  if (hat === 4) { circle(c, -7, -16, 3.5, '#ff7fb0'); circle(c, 7, -16, 3.5, '#ff7fb0'); circle(c, 0, -15, 2, '#ff7fb0'); }   // โบว์
   c.fillStyle = '#222'; c.fillRect(-4, -7, 2, 2); c.fillRect(2, -7, 2, 2);
   c.restore();
 }
+
+/* ---------- สร้างตัวละคร ---------- */
+const PARTS = [['skin', 'สีผิว', SKINS], ['hair', 'ทรงผม', ['ไม่มี', 'สั้น', 'ยาว', 'ตั้ง', 'มวย']], ['hairColor', 'สีผม', HAIRS],
+  ['outfit', 'สีเสื้อ', OUTFITS], ['hat', 'หมวก', ['หมวกแก๊ป', 'ไม่ใส่', 'พ่อมด', 'มงกุฎ', 'โบว์']]];
+let look = store.get('sq-look'), lookTarget = null;
+const curLook = () => look || { skin: 0, hair: 1, hairColor: 0, outfit: 0, hat: 0 };
+function drawPreview(cv) {
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, cv.width, cv.height);
+  drawHero(c, cv.dataset.cls, cv.width / 2, cv.height * .6, 4, curLook());
+}
+function renderCreator(box) {
+  lookTarget = box;
+  const cls = box.id === 'creator' ? $('cls').value : me?.cls;
+  const pic = el('canvas', { width: 130, height: 140, className: 'avatar' });
+  pic.dataset.cls = cls;
+  const set = next => {
+    look = next; store.set('sq-look', look);
+    if (role === 'student') { joinInfo.look = look; send({ t: 'look', look }); }
+    renderCreator(box);
+  };
+  box.replaceChildren(pic,
+    btn('🎲 สุ่มตัวละคร', () => set(Object.fromEntries(PARTS.map(([k, , list]) => [k, Math.floor(Math.random() * list.length)])))),
+    ...PARTS.map(([key, title, list]) => el('div', { className: 'part' }, el('b', { textContent: title }),
+      el('div', { className: 'row' }, ...list.map((v, i) => {
+        const isColor = v === null || v.startsWith('#');
+        const b = btn(isColor ? (v === null ? 'ตามอาชีพ' : '') : v, () => set({ ...curLook(), [key]: i }),
+          { className: (isColor && v ? 'swatch' : 'choicebtn') + (curLook()[key] === i ? ' on' : '') });
+        if (isColor && v) { b.style.background = v; b.setAttribute('aria-label', `${title} แบบที่ ${i + 1}`); }
+        b.setAttribute('aria-pressed', curLook()[key] === i);
+        return b;
+      })))));
+  drawPreview(pic);
+}
+
 function drawChest(c, x, y) {
   c.fillStyle = '#8b5a2b'; c.fillRect(x - 10, y - 6, 20, 15);
   c.fillStyle = '#e8c14a'; c.fillRect(x - 10, y - 1, 20, 3); c.fillRect(x - 2, y - 2, 4, 7);
@@ -590,7 +672,7 @@ function drawPlay() {
     const s = p.id === me?.id ? view : lerp('p' + p.id, p.x, p.y);
     if (!seen(s.x, s.y)) continue;
     const x = s.x * 32 + 16, y = s.y * 32 + 16;
-    drawHero(c, p.cls, x, y, 1);
+    drawHero(c, p.cls, x, y, 1, p.look);
     label(c, (p.busy ? '⚔️ ' : '') + p.name, x, y - 20, p.id === me?.id ? '#ffd34d' : '#fff');
   }
   c.restore();
@@ -770,7 +852,7 @@ function drawBattle() {
   c.font = '14px sans-serif';
   battle.heroes.forEach((h, i) => {
     const x = 560 - i * 75, y = 150 - (i % 2) * 20, mine = h.id === me?.id;
-    drawHero(c, h.cls, x, y, mine ? 2.6 : 2);
+    drawHero(c, h.cls, x, y, mine ? 2.6 : 2, h.look);
     label(c, h.name, x, y + 56, mine ? '#ffd34d' : '#fff');
     if (mine && now - parryAt < 500) {
       c.strokeStyle = '#aef4ff'; c.lineWidth = 6; c.beginPath(); c.arc(x - 20, y, 50, Math.PI * .65, Math.PI * 1.35); c.stroke();
@@ -978,7 +1060,7 @@ function drawEditor() {
     else circle(c, m.x * 32 + 16, m.y * 32 + 16, 3 / k, t.color);
   }
   label(c, '🚩', world.spawn.x * 32 + 16, world.spawn.y * 32 + 16 + 5 * big);
-  for (const p of state.players) { drawHero(c, p.cls, p.x * 32 + 16, p.y * 32 + 16, .9 * big); label(c, p.name, p.x * 32 + 16, p.y * 32 - 4 * big, '#ffd34d'); }
+  for (const p of state.players) { drawHero(c, p.cls, p.x * 32 + 16, p.y * 32 + 16, .9 * big, p.look); label(c, p.name, p.x * 32 + 16, p.y * 32 - 4 * big, '#ffd34d'); }
   c.restore();
 }
 function flushPaint() {
