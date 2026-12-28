@@ -81,6 +81,12 @@
   @media (max-width:560px) { #answers { grid-template-columns:1fr; } #answers button { min-height:60px; } #tabs button { font-size:15px; } }
   @media (prefers-reduced-motion:reduce) { * { animation:none !important; } }
 
+  .goal { position:relative; height:34px; background:#8884; border-radius:17px; overflow:hidden; margin:6px 0; flex:none; }
+  .goal i { position:absolute; inset:0 auto 0 0; background:#e0a100; }
+  .goal span { position:relative; display:block; text-align:center; font-weight:800; line-height:34px; font-size:17px; }
+  .place { display:flex; justify-content:space-between; gap:12px; padding:8px 18px; border-radius:12px; background:#8883; font-weight:800; }
+  #screen { position:fixed; inset:0; background:#111633; color:#fff; z-index:8; overflow-y:auto; padding:24px; text-align:center; }
+  #screen .place { font-size:clamp(22px,4vw,40px); }
   dialog { border:none; border-radius:16px; padding:18px; width:min(620px,94vw); color:#1d2233; }
   dialog::backdrop { background:#000a; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#1d2233; color:#fff; padding:12px 20px; border-radius:12px; z-index:20; width:max-content; max-width:92vw; text-align:center; border:2px solid #ffd84d; }
@@ -124,6 +130,7 @@
 </section>
 
 <section id="edit" class="hide col">
+  <div id="risky" class="card hide" role="alert" style="border-color:#a81c1c;color:#a81c1c"><b>⚠️ แผนที่และคะแนนอาจหายเมื่ออัปเดตเกม</b><br>ให้ผู้ดูแลตั้งค่าที่เก็บข้อมูลถาวร (ดูไฟล์ README) หรือกด "เก็บไฟล์สำรอง" ในแท็บนักเรียนไว้ก่อน</div>
   <div class="card row" style="justify-content:space-between">
     <div><div class="dim">รหัสห้องสำหรับนักเรียน</div><b id="roomcode"></b></div>
     <div class="row">
@@ -217,11 +224,13 @@
 
 <section id="play" class="hide">
   <div id="hud" class="row"></div>
+  <div id="goalbar" class="goal hide"><i></i><span></span></div>
   <canvas id="map" width="480" height="360"></canvas>
   <div id="joy"><div id="knob"></div></div>
-  <div class="row" style="justify-content:center"><button id="bagbtn">🎒 กระเป๋า</button><button id="quit">🚪 ออกจากห้อง</button></div>
+  <div class="row" style="justify-content:center"><button id="bagbtn">🎒 กระเป๋า</button><button id="rankbtn">🏆 อันดับ</button><button id="quit">🚪 ออกจากห้อง</button></div>
   <p class="dim" style="text-align:center">ลากวงกลมเพื่อเดิน (หรือปุ่มลูกศร) · เดินชนมอนสเตอร์เพื่อสู้ · ช่อง ✚ เติมหัวใจ</p>
   <div id="bag" class="card hide col"></div>
+  <div id="rank" class="card hide col"></div>
 </section>
 
 <div id="chatbox" class="hide">
@@ -250,6 +259,12 @@
     <button value="cancel" formnovalidate>ยกเลิก</button>
   </form>
 </dialog>
+<div id="screen" class="hide col" role="dialog" aria-label="กระดานคะแนน">
+  <h1>🏆 กระดานคะแนน <span id="screencode"></span></h1>
+  <div id="screengoal" class="goal hide"><i></i><span></span></div>
+  <div id="screenlist" class="col"></div>
+  <button id="screenclose">✖ ปิดจอนี้</button>
+</div>
 <div id="toast" class="hide" role="status"></div>
 
 <script>
@@ -284,7 +299,7 @@ function download(name, text, type) {
 
 let ws, CLASSES = {}, SHAPES = [], AI = '', role = null, world = null, me = null, joinInfo = null;
 let questions = [], settings = {}, room = null, students = [], qstats = [];
-let state = { players: [], monsters: [] };
+let state = { players: [], monsters: [] }, board = { top: [], goal: 0, done: 0 };
 const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
 
 // ห้องของครูที่เคยเข้าในเครื่องนี้
@@ -311,6 +326,7 @@ function connect() {
   };
 }
 function goHome() {
+  $('screen').classList.add('hide');
   role = null; world = null; battle = null; room = null; held.clear();
   state = { players: [], monsters: [] };
   $('battle').classList.add('hide');
@@ -329,6 +345,7 @@ const on = {
     if (keep) sel.value = keep;
     sel.onchange(); $('status').textContent = 'พร้อมแล้ว';
     $('passcode').classList.toggle('hide', !m.needPass);
+    $('risky').classList.toggle('hide', !m.risky);
     $('aibox').classList.toggle('hide', !AI);
     $('manualai').open = !AI;
     // ต่อกลับอัตโนมัติหลังเน็ตหลุด
@@ -368,6 +385,7 @@ const on = {
   objects(m) { const { t, ...part } = m; Object.assign(world, part); },
   me(m) { me = m; renderHud(); renderBattleInfo(); if (!$('bag').classList.contains('hide')) renderBag(); },
   players(m) { state.players = m.players; },
+  board(m) { board = m; renderBoard(); },
   monsters(m) { state.monsters = m.monsters; },
   chat(m) { addLog(m.text); if (battle && /^🏆|^หัวใจ/.test(m.text)) battle.note = m.text; },
   battle(m) { onBattle(m); },
@@ -390,6 +408,25 @@ $('chat').onkeydown = e => {
   if (e.key !== 'Enter' || e.isComposing) return;
   send({ t: 'chat', text: e.target.value }); e.target.value = ''; e.target.blur();
 };
+
+/* ---------- กระดานคะแนน และเป้าหมายทั้งห้อง ---------- */
+const places = () => board.top.length ? board.top.map((s, i) => el('div', { className: 'place' },
+  el('span', { textContent: `${['🥇', '🥈', '🥉'][i] || i + 1 + '.'} ${s.name}${s.streak >= 3 ? ' 🔥' + s.streak : ''}` }),
+  el('span', { textContent: `${s.score} คะแนน` }))) : [el('div', { textContent: 'ยังไม่มีผู้เล่น' })];
+function renderGoal(box) {
+  box.classList.toggle('hide', !board.goal);
+  if (!board.goal) return;
+  box.firstElementChild.style.width = Math.min(100, board.done / board.goal * 100) + '%';
+  box.lastElementChild.textContent = board.done >= board.goal ? `🎉 สำเร็จ! ทั้งห้องตอบถูก ${board.done} ข้อ` : `🎯 ทั้งห้องตอบถูก ${board.done}/${board.goal} ข้อ`;
+}
+function renderBoard() {
+  renderGoal($('goalbar')); renderGoal($('screengoal'));
+  $('rank').replaceChildren(el('h3', { textContent: '🏆 10 อันดับแรก' }), ...places());
+  $('screenlist').replaceChildren(...places());
+}
+$('rankbtn').onclick = () => { $('rank').classList.toggle('hide'); $('bag').classList.add('hide'); };
+$('screenclose').onclick = () => $('screen').classList.add('hide');
+function openScreen() { $('screencode').textContent = `· ห้อง ${room.code}`; renderBoard(); $('screen').classList.remove('hide'); }
 
 /* ---------- หน้าแรก ---------- */
 let triedCode = '';
@@ -656,7 +693,7 @@ function onQuestion(m) {
 function onFeedback(m) {
   timer = null;
   const points = m.points ? `  ${m.points > 0 ? '+' : ''}${m.points} คะแนน` : '';
-  if (m.ok) { parryAt = Date.now(); beep(880, 1320); verdict(`🛡️ แพรี่สำเร็จ!${points}`, 'good'); }
+  if (m.ok) { parryAt = Date.now(); beep(880, 1320); verdict(`🛡️ แพรี่สำเร็จ!${points}${m.streak >= 3 ? `  🔥 คอมโบ ${m.streak}` : ''}`, 'good'); }
   else { hurtAt = Date.now(); beep(220, 140); verdict(`${m.timeout ? '⏰ หมดเวลา' : '💥 ยังไม่ถูก'}${points}`, 'bad'); }
   [...$('answers').children].forEach((b, i) => {
     b.disabled = true;
@@ -1089,7 +1126,9 @@ function renderRules() {
         el('b', { textContent: 'คะแนน' }))),
     card('👀 หลังตอบ บอกเฉลยไหม', '', choiceRow(settings.showAnswer, [[true, 'บอกเฉลย'], [false, 'ไม่บอก']], v => settings.showAnswer = v)),
     card('❤️ นักเรียนมีกี่หัวใจ', 'หัวใจหมด จะกลับไปจุดเริ่ม แต่คะแนนยังอยู่', number('hearts', 1, 1, 20)),
-    card('👾 มอนสเตอร์ที่แพ้แล้ว กลับมาใหม่ในกี่วินาที', '', number('respawn', 10, 5, 3600)));
+    card('👾 มอนสเตอร์ที่แพ้แล้ว กลับมาใหม่ในกี่วินาที', '', number('respawn', 10, 5, 3600)),
+    card('🔥 คอมโบ', 'ตอบถูกติดกัน 3 ข้อขึ้นไป ได้คะแนนเพิ่มครึ่งหนึ่ง', choiceRow(settings.combo, [[false, 'ปิด'], [true, 'เปิด']], v => settings.combo = v)),
+    card('🎯 เป้าหมายทั้งห้อง (จำนวนข้อที่ตอบถูกรวมกัน)', 'ใส่ 0 = ไม่ใช้', number('goal', 10, 0, 100000)));
 }
 
 /* ----- 4. นักเรียน ----- */
@@ -1104,6 +1143,7 @@ function renderStudents() {
     .sort((a, b) => a.right / a.asked - b.right / b.asked || b.asked - a.asked).slice(0, 5);
   $('students').replaceChildren(
     el('h2', { textContent: `👦 นักเรียน ${students.length} คน` }),
+    btn('📺 เปิดกระดานคะแนนขึ้นจอหน้าห้อง', openScreen, { className: 'main' }),
     students.length ? el('div', { className: 'card', style: 'overflow-x:auto' }, el('table', {},
       el('tr', {}, ...[...head, 'จัดการ'].map(v => el('th', { textContent: v }))),
       ...sorted.map((s, i) => el('tr', {}, ...rows[i].map(v => el('td', { textContent: v })),

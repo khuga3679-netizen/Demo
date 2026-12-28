@@ -37,7 +37,7 @@ const BLOCK = new Set(['T', '~', '#']);
 const MIN_W = 10, MIN_H = 8, MAX_SIDE = 1000;
 const MAX_PARTY = 4, MAX_STUDENTS = 80, MAX_QUESTIONS = 2000, MAX_ROOMS = 500;
 const MAX_MONSTERS = 3000, MAX_CHESTS = 2000;
-const DEFAULTS = { seconds: 10, correct: 10, wrong: 0, speedBonus: false, hearts: 5, showAnswer: true, respawn: 30 };
+const DEFAULTS = { seconds: 10, correct: 10, wrong: 0, speedBonus: false, hearts: 5, showAnswer: true, respawn: 30, combo: false, goal: 0 };
 
 /* ---------- ตรวจข้อมูลจากผู้ใช้ (server ไม่เชื่อ client) ---------- */
 const obj = v => v && typeof v === 'object' ? v : {};
@@ -75,7 +75,9 @@ function cleanSettings(s) {
     speedBonus: s.speedBonus === true,
     hearts: int(s.hearts, 1, 20, DEFAULTS.hearts),
     showAnswer: s.showAnswer !== false,
-    respawn: int(s.respawn, 5, 3600, DEFAULTS.respawn)
+    respawn: int(s.respawn, 5, 3600, DEFAULTS.respawn),
+    combo: s.combo === true,
+    goal: int(s.goal, 0, 100000, 0)
   };
 }
 const cleanItems = v => list(v, 100).map(i => ({
@@ -237,7 +239,7 @@ function newCode() {
 }
 
 // ข้อมูลนักเรียนที่ต้องเก็บถาวร
-const SAVED = ['id', 'name', 'token', 'cls', 'level', 'xp', 'inv', 'weapon', 'armor', 'charm', 'correct', 'asked', 'score', 'hearts', 'x', 'y'];
+const SAVED = ['id', 'name', 'token', 'cls', 'level', 'xp', 'inv', 'weapon', 'armor', 'charm', 'correct', 'asked', 'score', 'streak', 'hearts', 'x', 'y'];
 const serialize = r => ({
   code: r.code, key: r.key, pin: r.pin, nextId: r.nextId, world: r.world, questions: r.questions, settings: r.settings,
   students: [...r.students.values()].map(s => ({ ...Object.fromEntries(SAVED.map(k => [k, s[k]])), opened: [...s.opened] }))
@@ -279,6 +281,7 @@ function worldChanged(r) {
 /* ---------- นักเรียน ---------- */
 const maxHearts = (r, s) => r.settings.hearts + (s.armor?.power || 0);
 function sendMe(r, s) {
+  r.boardDirty = true;
   if (!s.ws) return;
   send(s.ws, { t: 'me', id: s.id, name: s.name, cls: s.cls, level: s.level, xp: s.xp, need: s.level * 50,
     hearts: s.hearts, max: maxHearts(r, s), score: s.score, correct: s.correct, asked: s.asked,
@@ -362,16 +365,26 @@ function ask(s) {
   send(s.ws, { t: 'q', seq, q: q.q, choices: order.map(i => q.choices[i]), seconds });
 }
 
+const classCorrect = r => [...r.students.values()].reduce((a, s) => a + s.correct, 0);
+const board = r => ({ t: 'board', goal: r.settings.goal, done: classCorrect(r),
+  top: [...r.students.values()].sort((a, b) => b.score - a.score || b.correct - a.correct).slice(0, 10)
+    .map(s => ({ id: s.id, name: s.name, score: s.score, streak: s.streak || 0 })) });
+
 // บันทึกผลหนึ่งข้อ คืนค่าคะแนนที่ได้/เสีย
 function record(r, s, turn, ok) {
   const set = r.settings;
   let points = ok ? set.correct : set.wrong;
   if (ok && set.speedBonus) points += Math.round(set.correct * 0.5 * Math.max(0, turn.ends - Date.now()) / (turn.seconds * 1000));
+  // คอมโบ: ตอบถูกติดกันตั้งแต่ข้อที่ 3 ได้เพิ่มครึ่งหนึ่ง
+  s.streak = ok ? (s.streak || 0) + 1 : 0;
+  if (ok && set.combo && s.streak >= 3) points += Math.round(set.correct * 0.5);
   const before = s.score;
   s.score = Math.max(0, s.score + points);
   s.asked++; if (ok) s.correct++;
   const q = r.questions.find(x => x.id === turn.q.id);
   if (q) { q.asked++; if (ok) q.right++; }
+  r.boardDirty = true;
+  if (ok && set.goal && classCorrect(r) === set.goal) log(r, `🎉 ทั้งห้องตอบถูกครบ ${set.goal} ข้อแล้ว เก่งมาก!`);
   return s.score - before;
 }
 
@@ -387,7 +400,7 @@ function judge(s, choice) {
   else s.hearts = Math.max(0, s.hearts - b.type.damage);
   send(s.ws, {
     t: 'feedback', ok, timeout: choice < 0, points, damage, lost: ok ? 0 : b.type.damage,
-    picked: choice, right: r.settings.showAnswer ? turn.order.indexOf(turn.q.a) : -1
+    picked: choice, streak: r.settings.combo ? s.streak : 0, right: r.settings.showAnswer ? turn.order.indexOf(turn.q.a) : -1
   });
   sendMe(r, s);
   showBattle(b);
@@ -478,6 +491,7 @@ function move(r, s, m) {
 }
 
 function report(r) {
+  r.boardDirty = true;
   if (!r.teacher) return;
   send(r.teacher, { t: 'report',
     students: [...r.students.values()].map(s => ({ id: s.id, name: s.name, cls: s.cls, level: s.level,
@@ -649,7 +663,9 @@ wss.on('connection', ws => {
   let room = null, me = null, isTeacher = false, count = 0;
   const limiter = setInterval(() => count = 0, 1000);
   ws.on('error', () => {});
-  send(ws, { t: 'hello', classes: CLASSES, shapes: SHAPES, ai: aiProvider(), needPass: !!PASSCODE, storage: store.kind() });
+  send(ws, { t: 'hello', classes: CLASSES, shapes: SHAPES, ai: aiProvider(), needPass: !!PASSCODE,
+    // Render ลบไฟล์ในเครื่องทุกครั้งที่อัปเดต ถ้าไม่มีดิสก์ถาวรหรือคลาวด์ ต้องเตือนครู
+    risky: !!process.env.RENDER && !process.env.DATA_DIR && store.kind() === 'file' });
 
   const becomeTeacher = r => {
     room = r; isTeacher = true;
@@ -695,7 +711,7 @@ wss.on('connection', ws => {
       if (!s) {
         if (r.students.size >= MAX_STUDENTS) return fail(`ห้องเต็ม (${MAX_STUDENTS} คน)`);
         s = { id: r.nextId++, name, cls: Object.hasOwn(CLASSES, msg.cls) ? msg.cls : 'thai', level: 1, xp: 0, inv: [],
-          weapon: null, armor: null, charm: null, opened: new Set(), correct: 0, asked: 0, score: 0,
+          weapon: null, armor: null, charm: null, opened: new Set(), correct: 0, asked: 0, score: 0, streak: 0,
           hearts: r.settings.hearts, ...r.world.spawn, ...runtime() };
         const potion = r.world.items.find(i => i.kind === 'heal');
         if (potion) give(s, potion);
@@ -777,6 +793,11 @@ setInterval(() => {
     if (players !== r.lastPlayers) {
       r.lastPlayers = players;
       for (const ws of targets) if (!fast(ws, players)) r.lastPlayers = '';
+    }
+    if (r.boardDirty) {
+      r.boardDirty = false;
+      const data = JSON.stringify(board(r));
+      for (const ws of targets) if (!fast(ws, data)) r.boardDirty = true;
     }
     if (r.monDirty) {
       r.monDirty = false;
