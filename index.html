@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>School Quest ออนไลน์</title>
-<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@500;600&family=Sarabun:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
   * { box-sizing:border-box; }
   body { margin:0; background:#f4f1e8; color:#1d2233; font:19px/1.55 'Sarabun','Leelawadee UI','Thonburi',sans-serif; }
@@ -117,9 +117,46 @@
   dialog { border:none; border-radius:16px; padding:18px; width:min(620px,94vw); color:#1d2233; }
   dialog::backdrop { background:#000a; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#1d2233; color:#fff; padding:12px 20px; border-radius:12px; z-index:20; width:max-content; max-width:92vw; text-align:center; border:2px solid #ffd84d; }
+
+  /* ---------- ธีมใหม่: กลางวัน / กลางคืน ---------- */
+  :root { color-scheme:light; --bg:#eef1f9; --surface:#fff; --soft:#f3f5fc; --ink:#1b2140; --muted:#565e82; --line:#d9ddee; --accent:#4453d6; --danger:#b3232f; --warn:#fff7dc; --ok:#d3f3df; --shadow:0 6px 18px #2a336014; --sky:linear-gradient(160deg,#8fd0ff,#d9f0ff); --skyink:#14264d; }
+  :root[data-theme="dark"] { color-scheme:dark; --bg:#0f1330; --surface:#1a2048; --soft:#232a58; --ink:#eef0ff; --muted:#adb4da; --line:#353d70; --accent:#8e9bff; --danger:#ff9aa2; --warn:#3b3420; --ok:#1d4a37; --shadow:0 8px 22px #0006; --sky:radial-gradient(circle at 91% 20%,#fff3c4 0 12px,transparent 13px),radial-gradient(circle at 12% 30%,#fff 0 1.5px,transparent 2px),radial-gradient(circle at 28% 72%,#fff 0 1px,transparent 2px),radial-gradient(circle at 63% 18%,#fff 0 1.5px,transparent 2px),radial-gradient(circle at 72% 78%,#fff 0 1px,transparent 2px),linear-gradient(160deg,#1c2360,#3a2d6e); --skyink:#fff; }
+  body { background:var(--bg); color:var(--ink); }
+  body.game { background:#111633; color:#fff; }
+  h1, h2, h3 { font-family:'Mitr','Sarabun',sans-serif; font-weight:600; }
+  input, button, select, textarea { background:var(--surface); color:var(--ink); border:1.5px solid var(--line); border-radius:14px; }
+  button, .filebtn { box-shadow:var(--shadow); transition:transform .12s, filter .12s; }
+  button:hover:not(:disabled) { filter:brightness(1.06); }
+  button:active:not(:disabled) { transform:scale(.97); }
+  button.main { background:linear-gradient(#1c8a50,#13713f); border-color:#13713f; color:#fff; }
+  button.danger { color:var(--danger); border-color:var(--danger); }
+  button.on { background:#ffd55a; border-color:#d9a600; color:#1b2140; }
+  .card, dialog { background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); }
+  .game .card { color:var(--ink); }
+  .dim, .game .card .dim { color:var(--muted); }
+  .step { background:var(--accent); color:var(--surface); }
+  #home { max-width:540px; }
+  #home h1 { background:var(--sky); color:var(--skyink); border-radius:24px; padding:34px 16px; margin:4px 0 12px; box-shadow:var(--shadow); }
+  #pick .huge { text-align:left; padding:16px 22px; border-radius:22px; }
+  #pick .huge small { color:var(--muted); } #pick .huge.main small { color:#dff5e8; }
+  #tabs { background:var(--bg); }
+  #tabs button.on { background:var(--accent); border-color:var(--accent); color:var(--surface); }
+  .filebtn { background:var(--soft); color:var(--accent); border:2px dashed var(--accent); box-shadow:none; }
+  .choice { background:var(--soft); } .choice.right { background:var(--ok); }
+  .q { border-left:8px solid #1c8a50; } .q.wait { border-left-color:#e0a100; background:var(--warn); }
+  td, th { border-color:var(--line); } th { background:var(--soft); }
+  #topbar { display:flex; justify-content:flex-end; max-width:1100px; margin:0 auto; padding:10px 12px 0; }
+  #theme { min-height:44px; padding:6px 16px; border-radius:22px; font-size:16px; }
+  .game #topbar { display:none; }
 </style>
+<script>
+  // ตั้งธีมก่อนวาดหน้า จะได้ไม่กะพริบ
+  let theme; try { theme = localStorage.getItem('sq-theme'); } catch {}
+  document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+</script>
 </head>
 <body>
+<div id="topbar"><button id="theme" type="button"></button></div>
 
 <section id="home" class="col">
   <h1>⚔️ School Quest</h1>
@@ -168,7 +205,7 @@
 </section>
 
 <section id="edit" class="hide col">
-  <div id="risky" class="card hide" role="alert" style="border-color:#a81c1c;color:#a81c1c"><b>⚠️ แผนที่และคะแนนอาจหายเมื่ออัปเดตเกม</b><br>ให้ผู้ดูแลตั้งค่าที่เก็บข้อมูลถาวร (ดูไฟล์ README) หรือกด "เก็บไฟล์สำรอง" ในแท็บนักเรียนไว้ก่อน</div>
+  <div id="risky" class="card hide" role="alert" style="border-color:var(--danger);color:var(--danger)"><b>⚠️ แผนที่และคะแนนอาจหายเมื่ออัปเดตเกม</b><br>ให้ผู้ดูแลตั้งค่าที่เก็บข้อมูลถาวร (ดูไฟล์ README) หรือกด "เก็บไฟล์สำรอง" ในแท็บนักเรียนไว้ก่อน</div>
   <div class="card row" style="justify-content:space-between">
     <div><div class="dim">รหัสห้องสำหรับนักเรียน</div><b id="roomcode"></b></div>
     <div class="row">
@@ -1349,6 +1386,14 @@ function frame() {
   if (role === 'student' && world) battle ? drawBattle() : drawPlay();
   if (role === 'teacher' && world && !$('tmap').classList.contains('hide')) drawEditor();
 }
+const themeLabel = () => $('theme').textContent = document.documentElement.dataset.theme === 'dark' ? '☀️ โหมดกลางวัน' : '🌙 โหมดกลางคืน';
+$('theme').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('sq-theme', next); } catch {}
+  themeLabel();
+};
+themeLabel();
 frame();
 connect();
 </script>
