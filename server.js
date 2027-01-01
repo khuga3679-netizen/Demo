@@ -158,7 +158,8 @@ function sampleData() {
       items: [
         { id: 'potion', name: 'ยาเติมหัวใจ', kind: 'heal', power: 2 },
         { id: 'ruler', name: 'ไม้บรรทัดเหล็ก', kind: 'power', power: 1 },
-        { id: 'watch', name: 'นาฬิกาวิเศษ', kind: 'time', power: 3 }
+        { id: 'watch', name: 'นาฬิกาวิเศษ', kind: 'time', power: 3 },
+        { id: 'shield', name: 'โล่ไม้', kind: 'heart', power: 2 }
       ],
       monsterTypes: [
         { id: 'slime', name: 'สไลม์ตัวเลข', shape: 'slime', color: '#5ac8fa', subject: 'math', hits: 2, exp: 20, set: 'คณิตศาสตร์', drop: 'potion', dropRate: 50 },
@@ -170,7 +171,7 @@ function sampleData() {
         { type: 'bat', x: 26, y: 15, count: 2 }, { type: 'bat', x: 20, y: 21, count: 1 },
         { type: 'golem', x: 36, y: 4, count: 1 }
       ],
-      chests: [{ item: 'ruler', x: 3, y: 3 }, { item: 'potion', x: 35, y: 26 }]
+      chests: [{ item: 'ruler', x: 3, y: 3 }, { item: 'shield', x: 22, y: 15 }, { item: 'potion', x: 35, y: 26 }]
     }),
     questions: cleanQuestions([
       q('คณิตศาสตร์', '7 × 8 เท่ากับเท่าไร', ['54', '56', '58', '64'], 1),
@@ -314,6 +315,15 @@ function useItem(r, s, index) {
 // หน้าตาตัวละคร เก็บเป็นตัวเลขตัวเลือกเท่านั้น
 const LOOK = { skin: 5, hair: 5, hairColor: 6, outfit: 8, hat: 5 };
 const cleanLook = v => Object.fromEntries(Object.entries(LOOK).map(([k, n]) => [k, int(obj(v)[k], 0, n - 1, 0)]));
+
+function unequip(r, s, slot) {
+  if (!Object.values(SLOT).includes(slot) || !s[slot] || s.battle) return;
+  give(s, s[slot]);
+  s[slot] = null;
+  s.hearts = Math.min(s.hearts, maxHearts(r, s));
+  sendMe(r, s);
+  touch(r);
+}
 
 /* ---------- ต่อสู้ = ตอบคำถามให้ทันเพื่อ "แพรี่" การโจมตี ----------
    นักเรียนแต่ละคนได้คำถามและจับเวลาของตัวเอง ไม่ต้องรอเพื่อน แต่ช่วยกันลดพลังมอนสเตอร์ตัวเดียวกัน */
@@ -787,6 +797,7 @@ wss.on('connection', ws => {
     if (msg.t === 'answer' && me.turn && msg.seq === me.turn.seq) judge(me, msg.i);
     if (msg.t === 'flee') flee(me);
     if (msg.t === 'use') useItem(room, me, msg.item);
+    if (msg.t === 'unequip') unequip(room, me, msg.slot);
   }
 
   ws.on('message', raw => {

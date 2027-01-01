@@ -145,6 +145,13 @@
   .choice { background:var(--soft); } .choice.right { background:var(--ok); }
   .q { border-left:8px solid #1c8a50; } .q.wait { border-left-color:#e0a100; background:var(--warn); }
   td, th { border-color:var(--line); } th { background:var(--soft); }
+  #bag { position:fixed; inset:0; z-index:6; margin:0; overflow-y:auto; border-radius:0; background:var(--bg); }
+  .sheet { max-width:640px; margin:0 auto; }
+  .slots, .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .slot, .stat { display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; padding:8px; border-radius:14px; background:var(--surface); border:2px dashed var(--line); overflow-wrap:anywhere; }
+  .slot.full { border:2px solid #d9a600; }
+  .stat { border-style:solid; } .stat b { font-size:24px; } .stat span { font-size:13px; }
+  .icon { font-size:30px; }
   #topbar { display:flex; justify-content:flex-end; max-width:1100px; margin:0 auto; padding:10px 12px 0; }
   #theme { min-height:44px; padding:6px 16px; border-radius:22px; font-size:16px; }
   .game #topbar { display:none; }
@@ -312,7 +319,7 @@
   <div id="goalbar" class="goal hide"><i></i><span></span></div>
   <canvas id="map" width="480" height="360"></canvas>
   <div id="joy"><div id="knob"></div></div>
-  <div class="row" style="justify-content:center"><button id="lookbtn">🎨 แต่งตัว</button><button id="bagbtn">🎒 กระเป๋า</button><button id="rankbtn">🏆 อันดับ</button><button id="quit">🚪 ออกจากห้อง</button></div>
+  <div class="row" style="justify-content:center"><button id="lookbtn">🎨 แต่งตัว</button><button id="bagbtn">🧝 ตัวละคร</button><button id="rankbtn">🏆 อันดับ</button><button id="quit">🚪 ออกจากห้อง</button></div>
   <p class="dim" style="text-align:center">ลากวงกลมเพื่อเดิน (หรือปุ่มลูกศร) · เดินชนมอนสเตอร์เพื่อสู้ · ช่อง ✚ เติมหัวใจ</p>
   <div id="wardrobe" class="card hide creator"></div>
   <div id="bag" class="card hide col"></div>
@@ -508,7 +515,7 @@ function show(id) {
   for (const s of ['home', 'play', 'edit']) $(s).classList.toggle('hide', s !== id);
   $('chatbox').classList.toggle('hide', id !== 'play');
   document.body.classList.toggle('game', id === 'play');
-  if (id !== 'play') leaveLandscape();
+  if (id !== 'play') { leaveLandscape(); $('bag').classList.add('hide'); }
 }
 // ต้องเรียกจากการกดปุ่ม และบางเครื่อง (เช่น iPhone) ไม่ยอมให้ล็อกจอ จึงมีหน้าบอกให้หมุนเครื่องแทน
 async function goLandscape() {
@@ -770,13 +777,34 @@ function renderHud() {
 const KIND = { heal: 'เติมหัวใจ', power: 'ตีแรงขึ้น', heart: 'หัวใจสูงสุดเพิ่ม', time: 'เวลาตอบเพิ่ม (วินาที)' };
 function renderBag() {
   if (!me) return;
-  $('bag').replaceChildren(
+  const pic = el('canvas', { width: 130, height: 140, className: 'avatar' });
+  pic.dataset.cls = me.cls;
+  const stat = (name, value) => el('div', { className: 'stat' }, el('b', { textContent: value }), el('span', { textContent: name }));
+  const slot = ([key, icon, title]) => {
+    const it = me[key];
+    return el('div', { className: 'slot' + (it ? ' full' : '') }, el('span', { className: 'icon', textContent: icon }),
+      el('b', { textContent: it ? it.name : title }),
+      el('small', { textContent: it ? `${KIND[it.kind]} +${it.power}` : 'ว่าง' }),
+      it ? btn('ถอด', () => send({ t: 'unequip', slot: key })) : null);
+  };
+  $('bag').replaceChildren(el('div', { className: 'sheet col' },
+    el('div', { className: 'row' }, el('h2', { className: 'grow', textContent: `${me.name} · Lv.${me.level}` }),
+      btn('✕ ปิด', () => $('bag').classList.add('hide'))),
+    el('div', { className: 'row', style: 'justify-content:center' }, pic,
+      el('div', { className: 'col grow' }, el('div', { className: 'hearts', textContent: hearts(me.hearts, me.max) }),
+        el('div', { className: 'dim', textContent: `EXP ${me.xp}/${me.need} · ⭐ ${me.score} คะแนน` }),
+        el('div', { className: 'stats' }, stat('พลังตี', 1 + (me.weapon?.power || 0)), stat('หัวใจสูงสุด', me.max), stat('เวลาตอบเพิ่ม', `${me.charm?.power || 0} วิ`)))),
+    el('h3', { textContent: 'สวมใส่อยู่' }),
+    el('div', { className: 'slots' }, ...SLOTS.map(slot)),
     el('h3', { textContent: '🎒 กระเป๋า' }),
-    el('div', { className: 'dim', textContent: `ใส่อยู่: ${[me.weapon, me.armor, me.charm].filter(Boolean).map(i => i.name).join(', ') || 'ยังไม่มี'}` }),
-    ...(me.inv.length ? me.inv.map((it, i) => el('div', { className: 'row' },
-      el('span', { className: 'grow', textContent: `${it.name} ×${it.n} — ${KIND[it.kind]} +${it.power}` }),
-      btn(it.kind === 'heal' ? 'ใช้' : 'สวมใส่', () => send({ t: 'use', item: i })))) : [el('div', { textContent: 'ยังไม่มีของ ลองหาหีบบนแผนที่' })]));
+    ...(me.inv.length ? me.inv.map((it, i) => el('div', { className: 'card row' },
+      el('span', { className: 'icon', textContent: ICONS[it.kind] }),
+      el('span', { className: 'grow' }, el('b', { textContent: `${it.name} ×${it.n}` }), el('div', { className: 'dim', textContent: `${KIND[it.kind]} +${it.power}` })),
+      btn(it.kind === 'heal' ? 'ใช้' : 'สวมใส่', () => send({ t: 'use', item: i }), { className: 'main' }))) : [el('div', { className: 'dim', textContent: 'ยังไม่มีของ ลองเปิดหีบบนแผนที่ หรือชนะมอนสเตอร์' })])));
+  drawPreview(pic);
 }
+const SLOTS = [['weapon', '🗡️', 'อาวุธ'], ['armor', '🛡️', 'เกราะ'], ['charm', '⏳', 'เครื่องราง']];
+const ICONS = { heal: '🧪', power: '🗡️', heart: '🛡️', time: '⏳' };
 const toggleBag = () => { $('bag').classList.toggle('hide'); renderBag(); };
 $('bagbtn').onclick = toggleBag;
 
