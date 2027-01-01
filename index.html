@@ -81,6 +81,24 @@
   @media (max-width:560px) { #answers { grid-template-columns:1fr; } #answers button { min-height:60px; } #tabs button { font-size:15px; } }
   @media (prefers-reduced-motion:reduce) { * { animation:none !important; } }
 
+  /* แนวนอนตอนเล่นเกม */
+  #rotate { display:none; position:fixed; inset:0; z-index:20; background:#111633; color:#fff; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; text-align:center; }
+  @media (orientation:portrait) and (pointer:coarse) { body.game:not(.stay-portrait) #rotate { display:flex; } }
+  @media (orientation:landscape) and (max-height:600px) {
+    #play:not(.hide) { display:grid; grid-template-columns:minmax(0,1fr) 190px; column-gap:10px; max-width:none; align-content:start; }
+    #play > * { grid-column:1 / -1; }
+    #play > #map { grid-column:1; grid-row:3 / span 2; width:auto; max-width:100%; height:calc(100dvh - 90px); justify-self:center; }
+    #play > #joy { grid-column:2; grid-row:3; align-self:center; }
+    #play > #joy + .row { grid-column:2; grid-row:4; gap:6px; }
+    #play > #joy + .row button { font-size:14px; min-height:40px; padding:4px 8px; }
+    #play > p { display:none; }
+    #bc { max-height:26vh; }
+    #question { font-size:20px; margin:4px 0; }
+    #answers { grid-template-columns:1fr 1fr; }
+    #answers button { min-height:48px; font-size:18px; }
+    #verdict { font-size:22px; min-height:30px; }
+  }
+
   .huge small { display:block; font-size:17px; font-weight:400; }
   .db { font-size:15px; font-weight:600; }
   .jobs { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .jobs button { padding:8px; }
@@ -155,6 +173,7 @@
     <div><div class="dim">รหัสห้องสำหรับนักเรียน</div><b id="roomcode"></b></div>
     <div class="row">
       <button id="copylink">📋 คัดลอกลิงก์ให้นักเรียน</button>
+      <button id="release"></button>
       <button id="showpin">🔑 ดูรหัสครู</button>
       <button id="leave">🚪 ออก (ห้องไม่หาย)</button>
     </div>
@@ -243,6 +262,13 @@
     </details>
   </div>
 </section>
+
+<div id="rotate" role="dialog" aria-label="หมุนเครื่องเป็นแนวนอน">
+  <div style="font-size:64px">📱↻</div>
+  <h2>หมุนเครื่องเป็นแนวนอนนะ</h2>
+  <button id="golandscape" class="main">ปรับเป็นแนวนอน</button>
+  <button id="stayportrait">เล่นแนวตั้งต่อ</button>
+</div>
 
 <section id="play" class="hide">
   <div id="hud" class="row"></div>
@@ -398,7 +424,7 @@ const on = {
     if (justCreated) { justCreated = false; setTimeout(() => $('showpin').click(), 300); }
     saveRooms([{ code: m.code, key: m.key }, ...myRooms().filter(r => r.code !== m.code)]);
     store.del('sq-world');
-    world = m.world; questions = m.questions; settings = m.settings; share = { public: m.public, title: m.title };
+    world = m.world; questions = m.questions; settings = m.settings; share = { public: m.public, title: m.title }; renderRelease();
     $('roomcode').textContent = m.code;
     if (first) { show('edit'); openTab('tq'); }
     renderEditor(); rebuildMini(); renderGuide(); if (first) fit();
@@ -445,7 +471,22 @@ function show(id) {
   for (const s of ['home', 'play', 'edit']) $(s).classList.toggle('hide', s !== id);
   $('chatbox').classList.toggle('hide', id !== 'play');
   document.body.classList.toggle('game', id === 'play');
+  if (id !== 'play') leaveLandscape();
 }
+// ต้องเรียกจากการกดปุ่ม และบางเครื่อง (เช่น iPhone) ไม่ยอมให้ล็อกจอ จึงมีหน้าบอกให้หมุนเครื่องแทน
+async function goLandscape() {
+  if (!matchMedia('(pointer:coarse)').matches) return;
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape');
+  } catch {}
+}
+function leaveLandscape() {
+  try { screen.orientation.unlock(); } catch {}
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$('golandscape').onclick = goLandscape;
+$('stayportrait').onclick = () => document.body.classList.add('stay-portrait');
 function addLog(text) {
   $('log').append(el('div', { textContent: text }));
   while ($('log').children.length > 50) $('log').firstChild.remove();
@@ -492,7 +533,7 @@ function renderMyRooms() {
   $('myrooms').replaceChildren(el('h3', { textContent: 'ห้องของฉัน' }),
     ...list.map(r => btn(`🚪 เข้าห้อง ${r.code}`, () => { triedCode = r.code; send({ t: 'resume', ...r }); }, { className: 'main' })));
 }
-$('iamstudent').onclick = () => homeView('studentform');
+$('iamstudent').onclick = () => { $('code').closest('label').classList.remove('hide'); homeView('studentform'); };
 // ห้องที่เครื่องนี้เคยเข้า (ใช้หาห้องส่วนตัว)
 const loadCommunity = () => send({ t: 'community', mine: [...myRooms(),
   ...(store.get('sq-joined') || []).map(j => ({ ...j, token: store.get('sq-token-' + j.code + '-' + j.name) }))] });
@@ -502,6 +543,7 @@ function roomCard(r) {
   const play = () => {
     if (r.teacher) { const mine = myRooms().find(x => x.code === r.code); triedCode = r.code; return send({ t: 'resume', ...mine }); }
     $('code').value = r.code; if (r.name) $('name').value = r.name;
+    $('code').closest('label').classList.toggle('hide', !r.teacher && !r.name);
     homeView('studentform');
   };
   return el('div', { className: 'card col' }, el('h3', { textContent: r.title }),
@@ -523,6 +565,7 @@ $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase(), name = $('name').value.trim().slice(0, 12);
   if (!code || !name) return toast('ใส่รหัสห้องและชื่อก่อนนะ');
   joinInfo = { t: 'join', code, name, cls: $('cls').value, look, token: store.get('sq-token-' + code + '-' + name) };
+  goLandscape();
   send(joinInfo);
 };
 let justCreated = false;
@@ -878,6 +921,17 @@ for (const b of $('tabs').children) b.onclick = () => { openTab(b.dataset.tab); 
 $('copylink').onclick = () => copy(`${location.origin}/?room=${room.code}`, 'คัดลอกแล้ว ส่งให้นักเรียนได้เลย ✔');
 $('showpin').onclick = () => alert(`รหัสห้อง: ${room.code}\nรหัสครู: ${room.pin}\n\nจดไว้ ใช้เข้าห้องนี้จากเครื่องอื่น (อย่าให้นักเรียนเห็น)`);
 $('leave').onclick = () => { location.href = location.pathname; };
+function renderRelease() {
+  $('release').textContent = share.public ? '🔒 ปิดห้องเป็นส่วนตัว' : '🌍 ปล่อยห้อง';
+}
+$('release').onclick = () => {
+  if (!share.public && !confirm('ปล่อยห้องเป็นสาธารณะ? ทุกคนเข้าเล่นได้จากแผนที่ชุมชนโดยไม่ต้องใส่รหัส และจะเห็นกระดานคะแนน')) return;
+  share.public = !share.public;
+  share.title ||= `ห้อง ${room.code}`;
+  send({ t: 'share', ...share });
+  renderRelease(); renderRules();
+  toast(share.public ? 'ปล่อยห้องแล้ว ✔' : 'ปิดเป็นห้องส่วนตัวแล้ว ✔');
+};
 $('export').onclick = () => send({ t: 'export' });
 $('file').onchange = async e => {
   try {
@@ -1238,7 +1292,7 @@ function renderRules() {
     card('🌍 ใครเข้าเล่นได้', share.public ? 'ทุกคนเห็นในแผนที่ชุมชน คนนอกเข้าเล่นและขึ้นกระดานคะแนนได้ แชตผู้เล่นถูกปิด อย่าใช้ชื่อหรือคำถามที่มีข้อมูลนักเรียน' : 'เฉพาะคนที่มีรหัสห้อง',
       el('div', { className: 'row' }, ...[[false, '🔒 ส่วนตัว'], [true, '🌍 สาธารณะ']].map(([v, n]) => btn(n, () => {
         if (v && !share.public && !confirm('เปิดให้ทุกคนเข้าเล่นห้องนี้? ถ้ามีคะแนนของนักเรียนอยู่ ควรสร้างห้องใหม่สำหรับเผยแพร่')) return;
-        share.public = v; saveShare(); renderRules();
+        share.public = v; saveShare(); renderRules(); renderRelease();
       }, { className: v === share.public ? 'on' : '' }))),
       el('label', {}, 'ชื่อแผนที่', el('input', { maxLength: 40, value: share.title, placeholder: 'เช่น ผจญภัยคณิต ป.4', onchange: e => { share.title = e.target.value.trim(); saveShare(); } }))),
     card('⏱️ เวลาตอบ (วินาที)', 'หมดเวลา = ตอบผิด', number('seconds', 5, 3, 300),
