@@ -395,6 +395,7 @@ const on = {
   teacher(m) {
     const first = role !== 'teacher';
     role = 'teacher'; room = { code: m.code, key: m.key, pin: m.pin };
+    if (justCreated) { justCreated = false; setTimeout(() => $('showpin').click(), 300); }
     saveRooms([{ code: m.code, key: m.key }, ...myRooms().filter(r => r.code !== m.code)]);
     store.del('sq-world');
     world = m.world; questions = m.questions; settings = m.settings; share = { public: m.public, title: m.title };
@@ -524,7 +525,8 @@ $('join').onclick = () => {
   joinInfo = { t: 'join', code, name, cls: $('cls').value, look, token: store.get('sq-token-' + code + '-' + name) };
   send(joinInfo);
 };
-$('create').onclick = () => send({ t: 'create', passcode: $('passcode').value, world: store.get('sq-world') });
+let justCreated = false;
+$('create').onclick = () => (justCreated = true) && send({ t: 'create', passcode: $('passcode').value, world: store.get('sq-world') });
 $('login').onclick = () => send({ t: 'login', code: $('lcode').value.trim(), pin: $('lpin').value.trim() });
 $('quit').onclick = () => { if (confirm('ออกจากห้อง?')) location.href = location.pathname; };
 if (new URLSearchParams(location.search).get('room')) {
